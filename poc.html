@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Dog Walker — it's a small town, but someone's gotta walk the dogs</title>
+<style>
+  :root {
+    --ink: #2b2118;
+    --paper: #fff8ec;
+    --accent: #e07a3f;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: #1e2b1e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Avenir Next", "Trebuchet MS", Verdana, sans-serif;
+    color: var(--ink);
+    overflow: hidden;
+  }
+  #wrap {
+    position: relative;
+    width: min(960px, 100vw);
+    aspect-ratio: 3 / 2;
+    box-shadow: 0 24px 80px rgba(0,0,0,.5);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  canvas { display: block; width: 100%; height: 100%; background: #7cb95c; touch-action: none; }
+
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center;
+    background: rgba(24, 34, 20, .72);
+    backdrop-filter: blur(4px);
+    color: var(--paper);
+    padding: 24px;
+    transition: opacity .35s ease;
+  }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .overlay h1 {
+    font-size: clamp(34px, 6vw, 64px);
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+    text-shadow: 0 4px 0 rgba(0,0,0,.25);
+  }
+  .overlay h1 .paw { display: inline-block; animation: wag 1.6s ease-in-out infinite; }
+  @keyframes wag { 0%,100% { transform: rotate(-12deg);} 50% { transform: rotate(14deg);} }
+  .overlay p.tag { opacity: .85; margin-bottom: 22px; font-style: italic; }
+  .howto {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 8px 18px;
+    background: rgba(255,248,236,.1);
+    border: 1px solid rgba(255,248,236,.25);
+    border-radius: 14px;
+    padding: 18px 26px;
+    margin-bottom: 26px;
+    font-size: clamp(13px, 1.8vw, 16px);
+    text-align: left;
+  }
+  .howto b { color: #ffd9a0; font-weight: 700; }
+  button.play {
+    font: inherit;
+    font-size: clamp(17px, 2.4vw, 22px);
+    font-weight: 700;
+    color: var(--paper);
+    background: var(--accent);
+    border: none;
+    border-radius: 999px;
+    padding: 14px 44px;
+    cursor: pointer;
+    box-shadow: 0 6px 0 #a4521f, 0 12px 24px rgba(0,0,0,.35);
+    transition: transform .12s ease, box-shadow .12s ease;
+  }
+  button.play:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #a4521f, 0 16px 28px rgba(0,0,0,.35); }
+  button.play:active { transform: translateY(3px); box-shadow: 0 2px 0 #a4521f; }
+  #gameover .stats {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 10px 26px;
+    background: rgba(255,248,236,.1);
+    border: 1px solid rgba(255,248,236,.25);
+    border-radius: 14px;
+    padding: 20px 30px;
+    margin-bottom: 26px;
+    font-size: clamp(15px, 2vw, 19px);
+    text-align: left;
+  }
+  #gameover .stats b { color: #ffd9a0; text-align: right; }
+  .kbd {
+    display: inline-block;
+    border: 1px solid rgba(255,248,236,.5);
+    border-bottom-width: 3px;
+    border-radius: 6px;
+    padding: 1px 7px;
+    font-size: .85em;
+    background: rgba(0,0,0,.25);
+  }
+  #mute {
+    position: absolute; top: 10px; right: 12px;
+    font-size: 22px;
+    background: rgba(0,0,0,.3);
+    border: none; border-radius: 8px;
+    padding: 4px 8px; cursor: pointer;
+    z-index: 5;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="640"></canvas>
+  <button id="mute" title="mute (M)">🔊</button>
+
+  <div id="title" class="overlay">
+    <h1>🐾 Dog <span class="paw">Walker</span></h1>
+    <p class="tag">It's a small town, but someone's gotta walk the dogs.</p>
+    <div class="howto">
+      <span><span class="kbd">WASD</span> / <span class="kbd">←↑↓→</span> or touch</span><span>move</span>
+      <span>🐕 at a house</span><span>run over to leash it (max 3)</span>
+      <span>🌳 <b>PARK</b></span><span>drop dogs off before patience runs out</span>
+      <span>🚗 roads</span><span>cars stun you — look both ways!</span>
+      <span>💩 on the path</span><span>clean it up for +$5</span>
+      <span>⏱ 100 seconds</span><span>earn as much as you can</span>
+    </div>
+    <button class="play" id="startBtn">Start walking 🦴</button>
+  </div>
+
+  <div id="gameover" class="overlay hidden">
+    <h1>Day's done! 🌙</h1>
+    <p class="tag" id="verdict"></p>
+    <div class="stats">
+      <span>💰 Earned</span><b id="sMoney">$0</b>
+      <span>🐕 Dogs walked</span><b id="sDogs">0</b>
+      <span>🔥 Best streak</span><b id="sStreak">0</b>
+      <span>💩 Cleaned up</span><b id="sPoop">0</b>
+    </div>
+    <button class="play" id="againBtn">Walk again 🐾</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================== Setup ============================== */
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/* Map layout */
+const ROAD_H = { y: 280, h: 80 };          // horizontal road band
+const ROAD_V = { x: 430, w: 100 };         // vertical road band
+const PARK   = { x: 600, y: 430, w: 330, h: 180 };
+
+const HOUSES = [
+  { x: 70,  y: 70 },  { x: 240, y: 70 },  { x: 660, y: 70 },  { x: 830, y: 70 },
+  { x: 70,  y: 180 }, { x: 850, y: 180 }, { x: 640, y: 195 },
+  { x: 70,  y: 470 }, { x: 210, y: 520 }, { x: 350, y: 530 },
+];
+const HOUSE_COLORS = ["#e8b04b","#d9705f","#7a9cc6","#9c7ab8","#5fa88a","#c65f8f"];
+
+const DOG_EMOJI = ["🐕","🐩","🦮","🐕‍🦺","🐶"];
+const MAX_LEASH = 3;
+const DAY_LENGTH = 100;
+
+/* ============================== Audio ============================== */
+let actx = null, muted = false;
+function beep(freq, dur = .09, type = "square", vol = .12, when = 0) {
+  if (muted) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  const t = actx.currentTime + when;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  pickup:  () => { beep(520, .08); beep(780, .1, "square", .12, .08); },
+  deliver: () => { beep(523, .1); beep(659, .1, "square", .12, .1); beep(784, .16, "square", .12, .2); },
+  stun:    () => { beep(160, .25, "sawtooth", .18); beep(110, .3, "sawtooth", .15, .12); },
+  poop:    () => beep(880, .06, "triangle", .1),
+  sad:     () => { beep(330, .15, "triangle", .12); beep(220, .25, "triangle", .12, .14); },
+};
+
+/* ============================== State ============================== */
+let state;   // fresh per day
+function newDay() {
+  state = {
+    mode: "title",            // title | play | over
+    time: DAY_LENGTH,
+    money: 0, walked: 0, poopCleaned: 0,
+    streak: 0, bestStreak: 0,
+    player: { x: 480, y: 410, r: 14, speed: 210, stun: 0, invuln: 0, face: 1 },
+    waiting: [],              // dogs at houses
+    leashed: [],              // dogs following player
+    cars: [],
+    poops: [],
+    floats: [],               // floating text
+    spawnT: 1.2,
+    touch: null,              // {x,y} touch target
+    shake: 0,
+  };
+  spawnCars();
+}
+
+function spawnCars() {
+  state.cars = [];
+  // horizontal road: two lanes
+  for (let i = 0; i < 3; i++) {
+    state.cars.push({ axis: "h", x: rand(0, W), y: ROAD_H.y + 18, dir: 1,  speed: rand(150, 190), emoji: "🚗" });
+    state.cars.push({ axis: "h", x: rand(0, W), y: ROAD_H.y + 56, dir: -1, speed: rand(150, 190), emoji: "🚙" });
+  }
+  // vertical road: two lanes
+  for (let i = 0; i < 2; i++) {
+    state.cars.push({ axis: "v", x: ROAD_V.x + 20, y: rand(0, H), dir: 1,  speed: rand(130, 170), emoji: "🚕" });
+    state.cars.push({ axis: "v", x: ROAD_V.x + 74, y: rand(0, H), dir: -1, speed: rand(130, 170), emoji: "🚓" });
+  }
+}
+
+/* ============================== Dogs ============================== */
+function spawnDog() {
+  const busy = new Set(state.waiting.map(d => d.house));
+  const free = HOUSES.map((h, i) => ({ h, i })).filter(({ i }) => !busy.has(i));
+  if (!free.length || state.waiting.length >= 4) return;
+  const { h } = free[Math.floor(Math.random() * free.length)];
+  state.waiting.push({
+    x: h.x + 27, y: h.y + 62,
+    house: HOUSES.indexOf(h),
+    emoji: DOG_EMOJI[Math.floor(Math.random() * DOG_EMOJI.length)],
+    wait: 22, waitMax: 22,
+    bob: rand(0, Math.PI * 2),
+  });
+}
+
+function pickupDog(d) {
+  state.waiting.splice(state.waiting.indexOf(d), 1);
+  state.leashed.push({
+    x: d.x, y: d.y, emoji: d.emoji,
+    patience: 26, patienceMax: 26,
+    poopT: rand(6, 12),
+    wag: 0,
+  });
+  sfx.pickup();
+  addFloat(d.x, d.y - 20, "Woof!", "#fff");
+}
+
+function deliverDogs() {
+  const n = state.leashed.length;
+  if (!n) return;
+  let total = 0;
+  for (const d of state.leashed) {
+    const tip = Math.round(10 * (d.patience / d.patienceMax));
+    total += 15 + tip + Math.min(state.streak, 5);
+    state.streak++;
+    state.walked++;
+  }
+  state.bestStreak = Math.max(state.bestStreak, state.streak);
+  state.money += total;
+  addFloat(state.player.x, state.player.y - 30, `+$${total}`, "#ffe066");
+  sfx.deliver();
+  state.leashed = [];
+}
+
+/* ============================== Effects ============================== */
+function addFloat(x, y, text, color) {
+  state.floats.push({ x, y, text, color, life: 1.2 });
+}
+
+/* ============================== Input ============================== */
+const keys = {};
+addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key.toLowerCase())) e.preventDefault();
+  if (e.key.toLowerCase() === "m") toggleMute();
+});
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+const muteBtn = document.getElementById("mute");
+function toggleMute() { muted = !muted; muteBtn.textContent = muted ? "🔇" : "🔊"; }
+muteBtn.addEventListener("click", toggleMute);
+
+function canvasPos(t) {
+  const r = cv.getBoundingClientRect();
+  return { x: (t.clientX - r.left) / r.width * W, y: (t.clientY - r.top) / r.height * H };
+}
+cv.addEventListener("pointerdown", e => { state.touch = canvasPos(e); cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", e => { if (state.touch) state.touch = canvasPos(e); });
+cv.addEventListener("pointerup",   () => state.touch = null);
+
+/* ============================== Update ============================== */
+function update(dt) {
+  if (state.mode !== "play") return;
+  const p = state.player;
+
+  state.time -= dt;
+  if (state.time <= 0) { endDay(); return; }
+
+  const elapsed = DAY_LENGTH - state.time;
+  const diff = 1 + elapsed / DAY_LENGTH * 0.8;   // difficulty ramp
+
+  // --- spawning ---
+  state.spawnT -= dt;
+  if (state.spawnT <= 0) {
+    spawnDog();
+    state.spawnT = rand(2.2, 4.2) / diff;
+  }
+
+  // --- player movement ---
+  let mx = 0, my = 0;
+  if (keys["a"] || keys["arrowleft"])  mx -= 1;
+  if (keys["d"] || keys["arrowright"]) mx += 1;
+  if (keys["w"] || keys["arrowup"])    my -= 1;
+  if (keys["s"] || keys["arrowdown"])  my += 1;
+  if (state.touch) {
+    const dx = state.touch.x - p.x, dy = state.touch.y - p.y;
+    if (Math.hypot(dx, dy) > 12) { mx = dx; my = dy; }
+  }
+  const len = Math.hypot(mx, my);
+  const spd = p.stun > 0 ? 0 : p.speed;
+  if (len > 0) {
+    p.x += (mx / len) * spd * dt;
+    p.y += (my / len) * spd * dt;
+    p.face = mx < 0 ? -1 : mx > 0 ? 1 : p.face;
+  }
+  p.x = clamp(p.x, p.r, W - p.r);
+  p.y = clamp(p.y, p.r, H - p.r);
+  p.stun   = Math.max(0, p.stun - dt);
+  p.invuln = Math.max(0, p.invuln - dt);
+
+  // --- cars ---
+  for (const c of state.cars) {
+    const v = c.speed * diff * c.dir;
+    if (c.axis === "h") {
+      c.x += v * dt;
+      if (c.x > W + 60) c.x = -60;
+      if (c.x < -60) c.x = W + 60;
+    } else {
+      c.y += v * dt;
+      if (c.y > H + 60) c.y = -60;
+      if (c.y < -60) c.y = H + 60;
+    }
+    // collision with player (rough circle vs car box)
+    const cw = c.axis === "h" ? 24 : 13, ch = c.axis === "h" ? 13 : 24;
+    if (p.invuln <= 0 &&
+        Math.abs(p.x - c.x) < cw + p.r - 4 &&
+        Math.abs(p.y - c.y) < ch + p.r - 4) {
+      p.stun = 1.2;
+      p.invuln = 2.2;
+      state.streak = 0;
+      state.shake = .35;
+      addFloat(p.x, p.y - 26, "Ouch!", "#ff8a8a");
+      sfx.stun();
+    }
+  }
+  state.shake = Math.max(0, state.shake - dt);
+
+  // --- waiting dogs ---
+  for (let i = state.waiting.length - 1; i >= 0; i--) {
+    const d = state.waiting[i];
+    d.wait -= dt;
+    d.bob += dt * 5;
+    if (d.wait <= 0) {
+      state.waiting.splice(i, 1);
+      addFloat(d.x, d.y - 20, "went home…", "#ddd");
+      sfx.sad();
+      continue;
+    }
+    if (state.leashed.length < MAX_LEASH && dist(p, d) < 34) pickupDog(d);
+  }
+
+  // --- leashed dogs: chain-follow + patience + poop ---
+  let leader = p;
+  for (let i = state.leashed.length - 1; i >= 0; i--) {
+    const d = state.leashed[i];
+    d.patience -= dt;
+    if (d.patience <= 0) {
+      state.leashed.splice(i, 1);
+      state.streak = 0;
+      addFloat(d.x, d.y - 20, "ran home! 💨", "#ff8a8a");
+      sfx.sad();
+      continue;
+    }
+    // follow
+    const l = leader; // capture before reassign
+    const dd = Math.hypot(l.x - d.x, l.y - d.y);
+    if (dd > 30) {
+      const s = Math.min(p.speed * 1.35, (dd - 30) * 8);
+      d.x += (l.x - d.x) / dd * s * dt;
+      d.y += (l.y - d.y) / dd * s * dt;
+      d.wag += dt * 10;
+    }
+    leader = d;
+    // poop
+    d.poopT -= dt;
+    if (d.poopT <= 0) {
+      state.poops.push({ x: d.x + rand(-8, 8), y: d.y + rand(4, 10) });
+      d.poopT = rand(8, 16);
+    }
+  }
+
+  // --- deliver at park ---
+  if (state.leashed.length &&
+      p.x > PARK.x && p.x < PARK.x + PARK.w &&
+      p.y > PARK.y && p.y < PARK.y + PARK.h) {
+    deliverDogs();
+  }
+
+  // --- clean poop ---
+  for (let i = state.poops.length - 1; i >= 0; i--) {
+    if (Math.hypot(p.x - state.poops[i].x, p.y - state.poops[i].y) < 20) {
+      state.poops.splice(i, 1);
+      state.money += 5;
+      state.poopCleaned++;
+      addFloat(p.x, p.y - 24, "+$5 clean-up!", "#c8f7a1");
+      sfx.poop();
+    }
+  }
+
+  // --- floats ---
+  for (let i = state.floats.length - 1; i >= 0; i--) {
+    const f = state.floats[i];
+    f.y -= 34 * dt;
+    f.life -= dt;
+    if (f.life <= 0) state.floats.splice(i, 1);
+  }
+}
+
+function endDay() {
+  state.mode = "over";
+  document.getElementById("sMoney").textContent  = "$" + state.money;
+  document.getElementById("sDogs").textContent   = state.walked;
+  document.getElementById("sStreak").textContent = state.bestStreak;
+  document.getElementById("sPoop").textContent   = state.poopCleaned;
+  const v = document.getElementById("verdict");
+  v.textContent =
+    state.walked >= 15 ? "Legendary walker! The whole town barks your praise. 🏆" :
+    state.walked >= 10 ? "The dogs love you. The park is your kingdom. 🐕" :
+    state.walked >= 5  ? "Solid shift — a few tails are still wagging. 🐾" :
+                         "Ruff day. The dogs are judging you a little. 🙃";
+  document.getElementById("gameover").classList.remove("hidden");
+}
+
+/* ============================== Render ============================== */
+// pre-rendered grass blades
+const blades = Array.from({ length: 260 }, () => ({ x: rand(0, W), y: rand(0, H), l: rand(2, 5) }));
+
+function draw() {
+  ctx.save();
+  if (state.shake > 0) ctx.translate(rand(-6, 6) * state.shake, rand(-6, 6) * state.shake);
+
+  // grass
+  ctx.fillStyle = "#7cb95c";
+  ctx.fillRect(-10, -10, W + 20, H + 20);
+  ctx.strokeStyle = "rgba(0,0,0,.08)";
+  ctx.lineWidth = 1.5;
+  for (const b of blades) {
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x + 2, b.y - b.l);
+    ctx.stroke();
+  }
+
+  // park
+  ctx.fillStyle = "#95d672";
+  roundRect(PARK.x, PARK.y, PARK.w, PARK.h, 22);
+  ctx.fill();
+  ctx.strokeStyle = "#5e8f43";
+  ctx.lineWidth = 4;
+  ctx.setLineDash([12, 10]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font = "34px serif";
+  ctx.fillText("🌳", PARK.x + 22, PARK.y + 48);
+  ctx.fillText("🌲", PARK.x + PARK.w - 60, PARK.y + 50);
+  ctx.fillText("🌳", PARK.x + PARK.w - 70, PARK.y + PARK.h - 22);
+  ctx.font = "bold 22px 'Avenir Next', sans-serif";
+  ctx.fillStyle = "rgba(46,90,30,.8)";
+  ctx.fillText("PARK 🦴", PARK.x + PARK.w / 2 - 48, PARK.y + 34);
+
+  // roads
+  ctx.fillStyle = "#5a5a60";
+  ctx.fillRect(0, ROAD_H.y, W, ROAD_H.h);
+  ctx.fillRect(ROAD_V.x, 0, ROAD_V.w, H);
+  // curbs
+  ctx.fillStyle = "#8f8f96";
+  ctx.fillRect(0, ROAD_H.y - 5, W, 5);
+  ctx.fillRect(0, ROAD_H.y + ROAD_H.h, W, 5);
+  ctx.fillRect(ROAD_V.x - 5, 0, 5, H);
+  ctx.fillRect(ROAD_V.x + ROAD_V.w, 0, 5, H);
+  // lane dashes
+  ctx.strokeStyle = "#e8d873";
+  ctx.lineWidth = 4;
+  ctx.setLineDash([26, 22]);
+  ctx.beginPath(); ctx.moveTo(0, ROAD_H.y + ROAD_H.h / 2); ctx.lineTo(W, ROAD_H.y + ROAD_H.h / 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ROAD_V.x + ROAD_V.w / 2, 0); ctx.lineTo(ROAD_V.x + ROAD_V.w / 2, H); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // houses
+  HOUSES.forEach((h, i) => drawHouse(h.x, h.y, HOUSE_COLORS[i % HOUSE_COLORS.length]));
+
+  // poop
+  ctx.font = "18px serif";
+  for (const po of state.poops) ctx.fillText("💩", po.x - 9, po.y + 7);
+
+  // waiting dogs
+  for (const d of state.waiting) {
+    const hop = Math.abs(Math.sin(d.bob)) * 5;
+    ctx.font = "30px serif";
+    ctx.fillText(d.emoji, d.x - 15, d.y + 12 - hop);
+    // "!" bubble
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.arc(d.x + 14, d.y - 22, 10, 0, 7); ctx.fill();
+    ctx.fillStyle = d.wait < 6 ? "#d33" : "#e07a3f";
+    ctx.font = "bold 14px sans-serif";
+    ctx.fillText("!", d.x + 11, d.y - 17);
+    // wait bar
+    bar(d.x - 16, d.y + 18, 32, 4, d.wait / d.waitMax, "#ffd166");
+  }
+
+  // leashes + leashed dogs
+  const p = state.player;
+  let leader = p;
+  for (const d of state.leashed) {
+    ctx.strokeStyle = "#8b5a2b";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(leader.x, leader.y + 4);
+    ctx.lineTo(d.x, d.y + 2);
+    ctx.stroke();
+    const bounce = Math.sin(d.wag) * 2;
+    ctx.font = "26px serif";
+    ctx.fillText(d.emoji, d.x - 13, d.y + 10 + bounce);
+    bar(d.x - 14, d.y - 18, 28, 4, d.patience / d.patienceMax,
+        d.patience < 7 ? "#e74c3c" : "#6fcf6f");
+    leader = d;
+  }
+
+  // cars
+  for (const c of state.cars) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    if (c.axis === "h" && c.dir === -1) ctx.scale(-1, 1);
+    if (c.axis === "v") ctx.rotate(c.dir === 1 ? Math.PI / 2 : -Math.PI / 2);
+    ctx.font = "30px serif";
+    ctx.textAlign = "center";
+    ctx.fillText(c.emoji, 0, 11);
+    ctx.restore();
+    ctx.textAlign = "left";
+  }
+
+  // player
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (p.invuln > 0 && Math.floor(p.invuln * 10) % 2 === 0) ctx.globalAlpha = .45;
+  ctx.scale(p.face, 1);
+  ctx.font = "32px serif";
+  ctx.textAlign = "center";
+  ctx.fillText(p.stun > 0 ? "😵" : "🚶", 0, 12);
+  ctx.restore();
+  ctx.textAlign = "left";
+
+  // floats
+  for (const f of state.floats) {
+    ctx.globalAlpha = clamp(f.life, 0, 1);
+    ctx.font = "bold 16px 'Avenir Next', sans-serif";
+    ctx.fillStyle = f.color;
+    ctx.strokeStyle = "rgba(0,0,0,.5)";
+    ctx.lineWidth = 3;
+    ctx.strokeText(f.text, f.x - ctx.measureText(f.text).width / 2, f.y);
+    ctx.fillText(f.text, f.x - ctx.measureText(f.text).width / 2, f.y);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+  drawHUD();
+}
+
+function drawHUD() {
+  if (state.mode !== "play") return;
+  ctx.fillStyle = "rgba(0,0,0,.4)";
+  roundRect(10, 10, 308, 40, 10); ctx.fill();
+  ctx.font = "bold 20px 'Avenir Next', sans-serif";
+  ctx.fillStyle = "#ffe066";
+  ctx.fillText(`💰 $${state.money}`, 22, 37);
+  ctx.fillStyle = state.time < 15 ? "#ff8a8a" : "#fff";
+  ctx.fillText(`⏱ ${Math.ceil(state.time)}s`, 140, 37);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(`🦮 ${state.leashed.length}/${MAX_LEASH}`, 232, 37);
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function bar(x, y, w, h, frac, color) {
+  ctx.fillStyle = "rgba(0,0,0,.4)";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w * clamp(frac, 0, 1), h);
+}
+
+function drawHouse(x, y, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y + 18, 54, 42);
+  ctx.fillStyle = "rgba(0,0,0,.25)";
+  ctx.beginPath();
+  ctx.moveTo(x - 5, y + 20);
+  ctx.lineTo(x + 27, y - 8);
+  ctx.lineTo(x + 59, y + 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#4a2f1d";
+  ctx.fillRect(x + 22, y + 38, 12, 22);
+}
+
+/* ============================== Loop ============================== */
+let last = 0;
+function frame(t) {
+  const dt = Math.min((t - last) / 1000, .05);
+  last = t;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* ============================== Start ============================== */
+function startGame() {
+  newDay();
+  state.mode = "play";
+  document.getElementById("title").classList.add("hidden");
+  document.getElementById("gameover").classList.add("hidden");
+}
+document.getElementById("startBtn").addEventListener("click", startGame);
+document.getElementById("againBtn").addEventListener("click", startGame);
+
+newDay();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
