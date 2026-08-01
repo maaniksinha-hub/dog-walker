@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>DOG WALKER — it's a small planet, but someone's gotta walk the dogs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #35271c;
+    --cream: #fff6e3;
+    --teal: #86cfc9;
+    --accent: #e07a3f;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--teal);
+    font-family: "Avenir Next", "Trebuchet MS", Verdana, sans-serif;
+    color: var(--ink);
+  }
+  #c { display: block; width: 100vw; height: 100vh; touch-action: none; }
+
+  .px { font-family: "Press Start 2P", monospace; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .panel {
+    background: var(--cream);
+    border: 3px solid var(--ink);
+    border-radius: 10px;
+    box-shadow: 4px 4px 0 rgba(53,39,28,.35);
+    padding: 10px 14px;
+  }
+  #questlog {
+    position: absolute; top: 14px; left: 14px;
+    min-width: 210px; max-width: 300px;
+    font-size: 14px; line-height: 1.45;
+  }
+  #questlog h3 { font-family: "Press Start 2P", monospace; font-size: 10px; margin-bottom: 8px; color: #a4521f; }
+  #questlog .q { display: flex; gap: 8px; align-items: flex-start; }
+  #questlog .q .box { flex: 0 0 auto; width: 15px; height: 15px; border: 2.5px solid var(--ink); border-radius: 4px; margin-top: 1px; background: #fff; }
+  #questlog .q.done .box { background: #6fcf6f; }
+  #questlog .q.done .box::after { content: "✓"; display: block; font-weight: 900; font-size: 12px; text-align: center; line-height: 12px; }
+  #questlog .hint { margin-top: 6px; font-size: 12px; opacity: .65; font-style: italic; }
+
+  #money {
+    position: absolute; top: 14px; right: 14px;
+    font-family: "Press Start 2P", monospace; font-size: 14px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  #money.bump { animation: bump .35s ease; }
+  @keyframes bump { 40% { transform: scale(1.18) rotate(-3deg); } }
+
+  #prompt {
+    position: absolute; left: 50%; bottom: 42px; transform: translateX(-50%);
+    font-size: 15px; font-weight: 700;
+    pointer-events: auto; cursor: pointer;
+    display: none;
+  }
+  #prompt .key {
+    display: inline-block; background: var(--ink); color: var(--cream);
+    border-radius: 6px; padding: 3px 9px; margin-right: 8px;
+    font-family: "Press Start 2P", monospace; font-size: 11px;
+  }
+
+  /* NPC "!" markers + dialog bubble (world-anchored) */
+  .mark {
+    position: fixed; transform: translate(-50%, -100%);
+    font-family: "Press Start 2P", monospace; font-size: 18px; color: #ffb630;
+    text-shadow: 2px 2px 0 var(--ink);
+    animation: bob 1s ease-in-out infinite;
+    pointer-events: none; display: none; z-index: 3;
+  }
+  @keyframes bob { 50% { margin-top: -8px; } }
+
+  #bubble {
+    position: fixed; transform: translate(-50%, -115%);
+    background: var(--cream); border: 3px solid var(--ink); border-radius: 12px;
+    box-shadow: 4px 4px 0 rgba(53,39,28,.35);
+    padding: 10px 16px; max-width: 280px;
+    font-size: 14px; line-height: 1.4; text-align: center;
+    display: none; z-index: 4;
+  }
+  #bubble::after {
+    content: ""; position: absolute; left: 50%; bottom: -12px; margin-left: -8px;
+    border: 8px solid transparent; border-top-color: var(--ink); border-bottom: 0;
+  }
+  #bubble .who { font-family: "Press Start 2P", monospace; font-size: 9px; color: #a4521f; display: block; margin-bottom: 6px; }
+  #bubble .next { display: block; margin-top: 6px; font-size: 11px; opacity: .55; }
+
+  .floater {
+    position: fixed; transform: translate(-50%, -50%);
+    font-family: "Press Start 2P", monospace; font-size: 14px; color: #ffe066;
+    text-shadow: 2px 2px 0 var(--ink);
+    pointer-events: none; z-index: 5;
+    transition: none;
+  }
+
+  /* ---------- Title / end overlays ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px;
+    background: radial-gradient(ellipse at center, rgba(134,207,201,0) 30%, rgba(60,120,115,.45) 100%);
+    transition: opacity .5s ease;
+  }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .overlay h1 {
+    font-family: "Press Start 2P", monospace;
+    font-size: clamp(28px, 6vw, 64px);
+    color: var(--cream);
+    text-shadow: 4px 4px 0 var(--ink), -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink), 8px 8px 0 rgba(53,39,28,.3);
+    letter-spacing: 2px; line-height: 1.25;
+    margin-bottom: 14px;
+  }
+  .overlay .tag {
+    color: var(--cream); text-shadow: 1px 2px 0 rgba(53,39,28,.7);
+    font-style: italic; font-size: clamp(13px, 2vw, 17px); margin-bottom: 26px;
+  }
+  .howto {
+    display: grid; grid-template-columns: auto auto; gap: 9px 16px;
+    background: var(--cream); border: 3px solid var(--ink); border-radius: 12px;
+    box-shadow: 5px 5px 0 rgba(53,39,28,.35);
+    padding: 16px 22px; margin-bottom: 26px;
+    font-size: 13px; text-align: left; align-items: center;
+  }
+  .howto .key {
+    display: inline-block; background: var(--ink); color: var(--cream);
+    border-radius: 6px; padding: 3px 8px;
+    font-family: "Press Start 2P", monospace; font-size: 9px;
+    justify-self: start;
+  }
+  button.big {
+    font-family: "Press Start 2P", monospace; font-size: clamp(13px, 2vw, 17px);
+    color: var(--cream); background: var(--accent);
+    border: 3px solid var(--ink); border-radius: 12px;
+    padding: 15px 34px; cursor: pointer;
+    box-shadow: 0 6px 0 #a4521f, 0 10px 18px rgba(53,39,28,.35);
+    transition: transform .1s ease, box-shadow .1s ease;
+  }
+  button.big:hover { transform: translateY(-2px); }
+  button.big:active { transform: translateY(4px); box-shadow: 0 2px 0 #a4521f; }
+
+  #touchBtns { position: fixed; right: 16px; bottom: 16px; z-index: 6; display: none; gap: 10px; }
+  #touchBtns button {
+    width: 62px; height: 62px; border-radius: 50%;
+    border: 3px solid var(--ink); background: var(--cream);
+    font-size: 22px; box-shadow: 3px 3px 0 rgba(53,39,28,.35);
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="questlog" class="panel" style="display:none">
+    <h3>WALK LOG</h3>
+    <div id="questbody"></div>
+  </div>
+  <div id="money" class="panel" style="display:none">🦴 <span id="moneyVal">$0</span></div>
+  <div id="prompt" class="panel"><span class="key">E</span><span id="promptText">Talk</span></div>
+</div>
+
+<div id="bubble"><span class="who" id="bubbleWho"></span><span id="bubbleText"></span><span class="next" id="bubbleNext">E ▸</span></div>
+<div id="markers"></div>
+<div id="floaters"></div>
+
+<div id="touchBtns">
+  <button id="btnJump">⤒</button>
+  <button id="btnTalk">E</button>
+</div>
+
+<div id="title" class="overlay">
+  <h1>DOG<br>WALKER</h1>
+  <p class="tag">It's a small planet, but someone's gotta walk the dogs.</p>
+  <div class="howto">
+    <span><span class="key">W A S D</span></span><span>walk around the planet</span>
+    <span><span class="key">SHIFT</span></span><span>run</span>
+    <span><span class="key">SPACE</span></span><span>jump</span>
+    <span><span class="key">E</span></span><span>talk / take a job</span>
+    <span>🐕 ❗</span><span>owners need their dogs walked</span>
+    <span>🌳</span><span>take them to the DOG PARK</span>
+  </div>
+  <button class="big" id="startBtn">START SHIFT</button>
+</div>
+
+<div id="endcard" class="overlay hidden">
+  <h1>GOOD BOY<br>OF THE YEAR</h1>
+  <p class="tag" id="endStats"></p>
+  <button class="big" id="againBtn">KEEP WALKING</button>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from "three";
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+/* ============================================================
+   Renderer / scene
+============================================================ */
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x86cfc9);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 600);
+
+const sun = new THREE.DirectionalLight(0xfff3d6, 1.6);
+sun.position.set(60, 90, 40);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -70; sun.shadow.camera.right = 70;
+sun.shadow.camera.top = 70; sun.shadow.camera.bottom = -70;
+sun.shadow.camera.far = 260;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xbfe8e4, 0x6faf5f, 0.85));
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ============================================================
+   Toon helpers
+============================================================ */
+const gradTex = (() => {
+  const c = new Uint8Array([90, 150, 210, 255]);
+  const t = new THREE.DataTexture(c, 4, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+})();
+const toon = (color, opts = {}) => new THREE.MeshToonMaterial({ color, gradientMap: gradTex, ...opts });
+const INK = 0x35271c;
+function outlined(mesh, s = 1.045, color = INK) {
+  const o = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color, side: THREE.BackSide }));
+  o.scale.setScalar(s);
+  mesh.add(o);
+  return mesh;
+}
+function box(w, h, d, color, outline = true) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(color));
+  if (outline) outlined(m);
+  m.castShadow = true;
+  return m;
+}
+function ball(r, color, detail = 0, outline = true) {
+  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, detail), toon(color));
+  if (outline) outlined(m);
+  m.castShadow = true;
+  return m;
+}
+function cyl(rt, rb, h, seg, color, outline = true) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), toon(color));
+  if (outline) outlined(m);
+  m.castShadow = true;
+  return m;
+}
+
+/* ============================================================
+   Planet
+============================================================ */
+const R = 30;
+const planet = new THREE.Group();
+scene.add(planet);
+
+const COLLIDERS = []; // {pos: Vector3, r}
+const solid = (lat, lon, r) => COLLIDERS.push({ pos: V(lat, lon), r });
+
+const V = (lat, lon, r = R) => {
+  const la = THREE.MathUtils.degToRad(lat), lo = THREE.MathUtils.degToRad(lon);
+  return new THREE.Vector3(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), r * Math.cos(la) * Math.sin(lo));
+};
+function ground(obj, lat, lon, yaw = 0) {
+  const p = V(lat, lon);
+  obj.position.copy(p);
+  obj.up.copy(p).normalize();
+  obj.lookAt(p.clone().add(V(lat, lon + 0.1).sub(p).normalize()));
+  obj.rotateY(yaw);
+  return obj;
+}
+
+// terrain
+const terrain = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 32), toon(0x7cc46a));
+terrain.receiveShadow = true;
+planet.add(terrain);
+// dark silhouette rim (planet outline)
+const rim = new THREE.Mesh(new THREE.SphereGeometry(R * 1.015, 48, 32), new THREE.MeshBasicMaterial({ color: 0x3e6b52, side: THREE.BackSide }));
+planet.add(rim);
+
+// cliffs / rock patches
+for (let i = 0; i < 9; i++) {
+  const rr = rand(2.2, 4.2);
+  const rock = ball(rr, 0xb9a98c, 0);
+  rock.scale.y = rand(0.7, 1.3);
+  const la = rand(-70, 70), lo = rand(0, 360);
+  ground(rock, la, lo, rand(0, 6));
+  rock.position.multiplyScalar((R - 0.8) / R);
+  solid(la, lo, rr * 0.75);
+  planet.add(rock);
+}
+// grass patches
+for (let i = 0; i < 26; i++) {
+  const g = ball(rand(0.5, 1.1), i % 2 ? 0x8fd67c : 0x6db35b, 0, false);
+  g.scale.y = 0.35;
+  ground(g, rand(-75, 75), rand(0, 360));
+  g.receiveShadow = true;
+  planet.add(g);
+}
+// trees
+function tree() {
+  const t = new THREE.Group();
+  const trunk = cyl(0.22, 0.3, 1.4, 6, 0x8a6242);
+  trunk.position.y = 0.7;
+  t.add(trunk);
+  const greens = [0x4f9e4f, 0x5fb35b, 0x3f8f47];
+  const top = ball(rand(1.0, 1.5), greens[Math.floor(rand(0, 3))], 1);
+  top.position.y = 2.2;
+  top.scale.y = 1.15;
+  t.add(top);
+  if (Math.random() < 0.5) {
+    const t2 = ball(rand(0.6, 0.9), greens[Math.floor(rand(0, 3))], 1);
+    t2.position.set(rand(-0.9, 0.9), rand(1.4, 1.8), rand(-0.9, 0.9));
+    t.add(t2);
+  }
+  return t;
+}
+const TREE_SPOTS = [];
+for (let i = 0; i < 22; i++) {
+  const t = tree();
+  const lat = rand(-72, 72), lon = rand(0, 360);
+  TREE_SPOTS.push({ lat, lon });
+  ground(t, lat, lon, rand(0, 6));
+  solid(lat, lon, 0.7);
+  planet.add(t);
+}
+// bushes + flowers
+for (let i = 0; i < 18; i++) {
+  const b = ball(rand(0.35, 0.7), 0x5fb35b, 1);
+  ground(b, rand(-75, 75), rand(0, 360));
+  planet.add(b);
+}
+for (let i = 0; i < 20; i++) {
+  const f = ball(0.14, [0xff8ab0, 0xffe066, 0xffffff][i % 3], 0, false);
+  ground(f, rand(-75, 75), rand(0, 360));
+  planet.add(f);
+}
+
+/* ---------- houses ---------- */
+function house(wallColor, roofColor) {
+  const g = new THREE.Group();
+  const walls = box(3.4, 2.4, 3.0, wallColor);
+  walls.position.y = 1.2;
+  walls.receiveShadow = true;
+  g.add(walls);
+  const roof = cyl(0.01, 2.6, 1.7, 4, roofColor);
+  roof.position.y = 3.25;
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.set(1, 1, 0.85);
+  g.add(roof);
+  const door = box(0.8, 1.3, 0.15, 0x6b4226);
+  door.position.set(0, 0.65, 1.53);
+  g.add(door);
+  const win = box(0.7, 0.7, 0.12, 0x9fd8e8);
+  win.position.set(-1.0, 1.5, 1.52);
+  g.add(win);
+  const win2 = win.clone(); win2.position.x = 1.0; g.add(win2);
+  return g;
+}
+const HOUSES = [
+  { lat:  22, lon:  15, wall: 0xf6ead2, roof: 0xd9705f },
+  { lat:  38, lon: 120, wall: 0xf2dfC4, roof: 0x7a9cc6 },
+  { lat:   8, lon: 205, wall: 0xf6ead2, roof: 0x9c7ab8 },
+  { lat: -18, lon: 285, wall: 0xf2dfc4, roof: 0x5fa88a },
+  { lat: -42, lon:  90, wall: 0xf6ead2, roof: 0xc9873f },
+  { lat:  48, lon: 265, wall: 0xf2dfc4, roof: 0xd9705f },
+];
+for (const h of HOUSES) {
+  const m = house(h.wall, h.roof);
+  ground(m, h.lat, h.lon, rand(0, 6));
+  solid(h.lat, h.lon, 2.6);
+  planet.add(m);
+}
+// lamp posts
+for (const [la, lo] of [[12, 60], [-8, 160], [30, 220], [-30, 330]]) {
+  const lamp = new THREE.Group();
+  const pole = cyl(0.09, 0.12, 3.2, 6, 0x4a4038);
+  pole.position.y = 1.6; lamp.add(pole);
+  const head = ball(0.35, 0xffe9a3, 1); head.position.y = 3.3; lamp.add(head);
+  ground(lamp, la, lo);
+  solid(la, lo, 0.35);
+  planet.add(lamp);
+}
+
+/* ---------- dog park ---------- */
+const PARK = { lat: -38, lon: 185, r: 8 };
+const parkG = new THREE.Group();
+ground(parkG, PARK.lat, PARK.lon);
+planet.add(parkG);
+{
+  // grass circle
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(PARK.r, 24), toon(0x95d672));
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.y = 0.06;
+  pad.receiveShadow = true;
+  parkG.add(pad);
+  // fence
+  const posts = 14;
+  for (let i = 0; i < posts; i++) {
+    const a = (i / posts) * Math.PI * 2;
+    if (Math.abs(a - Math.PI / 2) < 0.45) continue;      // gate gap
+    const post = box(0.22, 1.1, 0.22, 0xf6ead2);
+    post.position.set(Math.cos(a) * PARK.r, 0.55, Math.sin(a) * PARK.r);
+    parkG.add(post);
+  }
+  // sign
+  const signC = document.createElement("canvas");
+  signC.width = 256; signC.height = 128;
+  const sc = signC.getContext("2d");
+  sc.fillStyle = "#fff6e3"; sc.fillRect(0, 0, 256, 128);
+  sc.strokeStyle = "#35271c"; sc.lineWidth = 10; sc.strokeRect(5, 5, 246, 118);
+  sc.fillStyle = "#35271c"; sc.font = "bold 44px monospace"; sc.textAlign = "center";
+  sc.fillText("DOG", 128, 55); sc.fillText("PARK", 128, 105);
+  const signTex = new THREE.CanvasTexture(signC);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.3), new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide }));
+  sign.position.set(0, 2.0, PARK.r - 0.2);
+  const sPost = cyl(0.09, 0.09, 2.2, 6, 0x6b4226);
+  sPost.position.set(0, 1.0, PARK.r - 0.2);
+  parkG.add(sPost, sign);
+  // a tree + pond inside
+  const t = tree(); t.scale.setScalar(1.3); t.position.set(-3.5, 0, -2.5); parkG.add(t);
+  const pond = new THREE.Mesh(new THREE.CircleGeometry(1.8, 16), toon(0x6fc3d8));
+  pond.rotation.x = -Math.PI / 2; pond.position.set(3.2, 0.07, 2.6);
+  parkG.add(pond);
+  // objective beacon (shown during active quest)
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.8, 1.6, 26, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
+  );
+  beam.position.y = 13;
+  beam.name = "beam";
+  beam.visible = false;
+  parkG.add(beam);
+}
+const parkCenter = V(PARK.lat, PARK.lon);
+
+/* ---------- clouds & birds ---------- */
+const clouds = [];
+for (let i = 0; i < 9; i++) {
+  const c = new THREE.Group();
+  const n = 2 + Math.floor(rand(0, 3));
+  for (let j = 0; j < n; j++) {
+    const s = ball(rand(0.9, 1.8), 0xffffff, 1, false);
+    s.position.set(j * rand(1.0, 1.6) - n * 0.6, rand(-0.2, 0.4), rand(-0.5, 0.5));
+    s.scale.y = 0.6;
+    c.add(s);
+  }
+  const orbit = { r: rand(48, 68), speed: rand(0.008, 0.02) * (Math.random() < 0.5 ? 1 : -1), a: rand(0, 6.28), tilt: rand(-0.5, 0.5) };
+  clouds.push({ g: c, orbit });
+  scene.add(c);
+}
+
+/* ============================================================
+   Characters
+============================================================ */
+function makeHumanoid(shirt, pants, skin = 0xf2c9a0, hair = 0x4a3423) {
+  const g = new THREE.Group();
+  const legL = box(0.26, 0.5, 0.26, pants); legL.position.set(-0.18, 0.25, 0);
+  const legR = box(0.26, 0.5, 0.26, pants); legR.position.set(0.18, 0.25, 0);
+  const body = box(0.72, 0.72, 0.5, shirt); body.position.y = 0.86;
+  const armL = box(0.18, 0.55, 0.18, shirt); armL.position.set(-0.48, 0.9, 0);
+  const armR = box(0.18, 0.55, 0.18, shirt); armR.position.set(0.48, 0.9, 0);
+  const head = ball(0.34, skin, 1); head.position.y = 1.62;
+  const cap = ball(0.36, hair, 1); cap.position.y = 1.74; cap.scale.y = 0.62;
+  g.add(legL, legR, body, armL, armR, head, cap);
+  g.userData = { legL, legR, armL, armR };
+  return g;
+}
+function makeDog(color, earColor) {
+  const g = new THREE.Group();
+  const body = box(0.5, 0.42, 0.95, color); body.position.y = 0.5;
+  const head = box(0.42, 0.4, 0.42, color); head.position.set(0, 0.82, 0.58);
+  const snout = box(0.2, 0.16, 0.24, earColor); snout.position.set(0, 0.74, 0.86);
+  const earL = box(0.12, 0.22, 0.06, earColor); earL.position.set(-0.14, 1.08, 0.52);
+  const earR = box(0.12, 0.22, 0.06, earColor); earR.position.set(0.14, 1.08, 0.52);
+  const tail = box(0.1, 0.1, 0.4, color); tail.position.set(0, 0.72, -0.6); tail.rotation.x = -0.7;
+  const legs = [];
+  for (const [x, z] of [[-0.16, 0.32], [0.16, 0.32], [-0.16, -0.32], [0.16, -0.32]]) {
+    const l = box(0.13, 0.34, 0.13, earColor);
+    l.position.set(x, 0.17, z);
+    legs.push(l); g.add(l);
+  }
+  g.add(body, head, snout, earL, earR, tail);
+  g.userData = { legs, tail };
+  return g;
+}
+
+// player
+const player = {
+  g: makeHumanoid(0x2e8b8b, 0x3c4a5a, 0xf2c9a0, 0xd94f3d), // teal hoodie, red cap
+  pos: V(0, 0),                 // point on sphere
+  facing: new THREE.Vector3(0, 0, 1), // tangent at lat/lon 0
+  h: 0, vh: 0, grounded: true,
+  speed: 0, runPhase: 0,
+};
+scene.add(player.g);
+
+/* ---------- NPCs + quests ---------- */
+const NPCS = [
+  { name: "MAYA",   shirt: 0xe07a3f, lat:  22, lon:  26, dogs: [{ name: "Biscuit", c: 0xd9a86c, e: 0x8a6242 }], reward: 20,
+    lines: ["Oh thank goodness — Biscuit has been bouncing off the walls all morning!", "Could you take him to the DOG PARK? He knows the way… sort of."] },
+  { name: "JOE",    shirt: 0x7a9cc6, lat:  38, lon: 131, dogs: [{ name: "Pepper", c: 0x3a3a3a, e: 0x222222 }], reward: 25,
+    lines: ["My knees aren't what they used to be, kid.", "Pepper needs her run. Park's thataway — follow the smell of grass."] },
+  { name: "PRIYA",  shirt: 0xc65f8f, lat:   8, lon: 216, dogs: [{ name: "Mochi", c: 0xf2ead8, e: 0xd9c9a8 }], reward: 30,
+    lines: ["Mochi, sweetie, the nice walker is here!", "One lap of the park, please. No mud. …Okay, a LITTLE mud."] },
+  { name: "KENJI",  shirt: 0x5fa88a, lat: -18, lon: 296, dogs: [{ name: "Rex", c: 0x8a5a32, e: 0x5f3a1e }, { name: "Miso", c: 0x9a9a9a, e: 0x666666 }], reward: 55,
+    lines: ["Two dogs. One leash hand. Zero regrets.", "Rex and Miso — park, please. They're a handful, so here's double pay."] },
+  { name: "ROSA",   shirt: 0xd9b23f, lat: -42, lon: 101, dogs: [{ name: "Luna", c: 0xd9a86c, e: 0xa87f4a }], reward: 40,
+    lines: ["Luna gets the zoomies if she skips a walk. Trust me, you don't want that.", "Dog park, por favor!"] },
+  { name: "DAVE",   shirt: 0x9c7ab8, lat:  48, lon: 276, dogs: [{ name: "Waffles", c: 0xd9b23f, e: 0xa8842c }, { name: "Syrup", c: 0x6b4226, e: 0x4a2f1d }], reward: 75,
+    lines: ["Waffles! Syrup! Walk time!", "They're named after breakfast and they MOVE like breakfast is on the line. Good luck."] },
+];
+for (const n of NPCS) {
+  n.g = makeHumanoid(n.shirt, 0x5a4a3a, 0xf2c9a0, [0x4a3423, 0xd9d9d9, 0x222222][Math.floor(rand(0, 3))]);
+  ground(n.g, n.lat, n.lon, rand(0, 6));
+  n.pos = n.g.position.clone();
+  n.idle = rand(0, 6);
+  solid(n.lat, n.lon, 0.7);
+  scene.add(n.g);
+  // quest "!" marker
+  const el = document.createElement("div");
+  el.className = "mark"; el.textContent = "!";
+  document.getElementById("markers").appendChild(el);
+  n.markEl = el;
+}
+
+/* ---------- quest state ---------- */
+const game = {
+  mode: "title",           // title | play | dialog
+  money: 0,
+  walked: 0,
+  questIdx: -1,            // active quest index into NPCS, -1 none
+  completed: new Set(),
+  dogs: [],                // active walking dogs
+  parkDogs: [],            // delivered, playing in park
+  loopLevel: 0,
+  dialog: null,
+};
+function activeNPC() { return game.questIdx >= 0 ? NPCS[game.questIdx] : null; }
+function nextQuestIdx() {
+  for (let i = 0; i < NPCS.length; i++) if (!game.completed.has(i)) return i;
+  return Math.floor(rand(0, NPCS.length)); // loop mode: random repeats
+}
+const beam = parkG.getObjectByName("beam");
+
+/* ---------- dogs ---------- */
+function spawnQuestDogs(npc) {
+  game.dogs = npc.dogs.map((d, i) => {
+    const g = makeDog(d.c, d.e);
+    const offset = V(npc.lat + rand(-2, 2), npc.lon + rand(-2, 2));
+    g.position.copy(offset);
+    scene.add(g);
+    return { g, name: d.name, pos: offset, facing: new THREE.Vector3(0, 0, 1), wag: rand(0, 6), trot: 0 };
+  });
+}
+function deliverDogs() {
+  const npc = activeNPC();
+  const reward = npc.reward * (1 + game.loopLevel * 0.5) | 0;
+  game.money += reward;
+  game.walked += game.dogs.length;
+  game.completed.add(game.questIdx);
+  if (game.completed.size === NPCS.length) { game.loopLevel++; game.completed.clear(); }
+  // dogs run off to play in the park
+  for (const d of game.dogs) {
+    game.parkDogs.push({ ...d, home: d.pos.clone(), target: null, t: 0 });
+  }
+  game.dogs = [];
+  game.questIdx = -1;
+  beam.visible = false;
+  moneyUI(reward);
+  floater(parkCenter, `+$${reward}`);
+  sfx.complete();
+  renderQuestLog();
+}
+
+/* ---------- leashes ---------- */
+const leashMat = new THREE.MeshBasicMaterial({ color: 0xd94f3d });
+const leashes = [];
+function updateLeashes() {
+  while (leashes.length < game.dogs.length) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 5), leashMat);
+    scene.add(m); leashes.push(m);
+  }
+  leashes.forEach((l, i) => l.visible = i < game.dogs.length);
+  let from = player.pos.clone().add(player.pos.clone().normalize().multiplyScalar(player.h + 1.1));
+  game.dogs.forEach((d, i) => {
+    const to = d.pos.clone().add(d.pos.clone().normalize().multiplyScalar(0.8));
+    const l = leashes[i];
+    const mid = from.clone().add(to).multiplyScalar(0.5);
+    l.position.copy(mid);
+    l.scale.y = from.distanceTo(to);
+    l.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    from = to; // chain: next dog leashed to previous dog
+  });
+}
+
+/* ============================================================
+   UI
+============================================================ */
+const $ = id => document.getElementById(id);
+function renderQuestLog() {
+  const npc = activeNPC();
+  const body = $("questbody");
+  if (!npc) {
+    body.innerHTML = `<div class="q"><span class="box"></span><span>Find an owner with a <b>!</b></span></div><div class="hint">${game.walked} dogs walked so far</div>`;
+  } else {
+    const names = npc.dogs.map(d => d.name).join(" & ");
+    body.innerHTML = `<div class="q"><span class="box"></span><span>Take <b>${names}</b> to the <b>DOG PARK</b></span></div><div class="hint">${names.split(" & ").length > 1 ? "They" : names} ${names.split(" & ").length > 1 ? "are" : "is"} on the leash — follow the beacon!</div>`;
+  }
+}
+function moneyUI() {
+  $("moneyVal").textContent = "$" + game.money;
+  const m = $("money");
+  m.classList.remove("bump"); void m.offsetWidth; m.classList.add("bump");
+}
+const floaters = [];
+function floater(worldPos, text) {
+  const el = document.createElement("div");
+  el.className = "floater"; el.textContent = text;
+  $("floaters").appendChild(el);
+  floaters.push({ el, p: worldPos.clone(), life: 1.4 });
+}
+
+/* ---------- audio ---------- */
+let actx = null;
+function beep(f, d = .09, type = "square", v = .1, when = 0) {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  const t = actx.currentTime + when;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(v, t);
+  g.gain.exponentialRampToValueAtTime(.0001, t + d);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + d);
+}
+const sfx = {
+  talk:     () => beep(440, .05, "square", .06),
+  accept:   () => { beep(520, .08); beep(780, .1, "square", .1, .08); },
+  complete: () => { beep(523, .1); beep(659, .1, "square", .11, .1); beep(784, .18, "square", .11, .2); },
+  jump:     () => beep(300, .12, "triangle", .08),
+  bark:     () => { beep(240, .06, "sawtooth", .08); beep(200, .07, "sawtooth", .07, .09); },
+};
+
+/* ============================================================
+   Input
+============================================================ */
+const keys = {};
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
+  if (k === "e") onInteract();
+  if (k === " ") onJump();
+});
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+let joy = null; // touch joystick
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "touch") joy = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: 0, y: 0 };
+});
+addEventListener("pointermove", e => {
+  if (joy && e.pointerId === joy.id) {
+    joy.x = Math.max(-1, Math.min(1, (e.clientX - joy.sx) / 60));
+    joy.y = Math.max(-1, Math.min(1, (e.clientY - joy.sy) / 60));
+  }
+});
+addEventListener("pointerup", e => { if (joy && e.pointerId === joy.id) joy = null; });
+if ("ontouchstart" in window) $("touchBtns").style.display = "flex";
+$("btnJump").addEventListener("click", onJump);
+$("btnTalk").addEventListener("click", onInteract);
+$("prompt").addEventListener("click", onInteract);
+
+/* ============================================================
+   Interaction / dialog
+============================================================ */
+let nearNPC = null;
+function onJump() {
+  if (game.mode !== "play" || !player.grounded) return;
+  player.vh = 8.5; player.grounded = false;
+  sfx.jump();
+}
+function onInteract() {
+  if (game.mode === "dialog") { advanceDialog(); return; }
+  if (game.mode !== "play" || !nearNPC) return;
+  const idx = NPCS.indexOf(nearNPC);
+  if (game.completed.has(idx) || game.questIdx !== -1) {
+    // small talk while busy / done
+    game.dialog = { npc: nearNPC, lines: game.questIdx !== -1 ? ["One at a time, one at a time! Finish this walk first."] : ["Lovely day for a walk, isn't it?"], idx: 0 };
+  } else {
+    game.dialog = { npc: nearNPC, lines: nearNPC.lines, idx: 0, quest: idx };
+  }
+  game.mode = "dialog";
+  showDialogLine();
+  sfx.talk();
+}
+function showDialogLine() {
+  const d = game.dialog;
+  $("bubbleWho").textContent = d.npc.name;
+  $("bubbleText").textContent = d.lines[d.idx];
+  $("bubbleNext").textContent = d.idx < d.lines.length - 1 ? "E ▸" : "E ✔";
+  $("bubble").style.display = "block";
+}
+function advanceDialog() {
+  const d = game.dialog;
+  sfx.talk();
+  if (d.idx < d.lines.length - 1) { d.idx++; showDialogLine(); return; }
+  $("bubble").style.display = "none";
+  game.mode = "play";
+  if (d.quest !== undefined) {
+    game.questIdx = d.quest;
+    spawnQuestDogs(d.npc);
+    beam.visible = true;
+    sfx.accept();
+    sfx.bark();
+    renderQuestLog();
+  }
+  game.dialog = null;
+}
+
+/* ============================================================
+   Movement on sphere
+============================================================ */
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
+function tangent(v, n) { return v.sub(tmp3.copy(n).multiplyScalar(v.dot(n))); }
+
+function updatePlayer(dt) {
+  const n = tmp2.copy(player.pos).normalize();
+  tangent(player.facing, n).normalize(); // keep facing valid on the sphere
+  // camera-relative input on tangent plane
+  const f = tmp.copy(player.pos).sub(camera.position); tangent(f, n).normalize();
+  const r = new THREE.Vector3().crossVectors(n, f).negate(); // right
+  let mx = 0, mz = 0;
+  if (keys["w"] || keys["arrowup"]) mz += 1;
+  if (keys["s"] || keys["arrowdown"]) mz -= 1;
+  if (keys["a"] || keys["arrowleft"]) mx -= 1;
+  if (keys["d"] || keys["arrowright"]) mx += 1;
+  if (joy) { mx += joy.x; mz -= joy.y; }
+  const move = new THREE.Vector3().addScaledVector(f, mz).addScaledVector(r, mx);
+  const mlen = Math.min(move.length(), 1);
+  const running = keys["shift"];
+  const spd = (running ? 10.5 : 6.2) * mlen;
+  player.speed = spd;
+
+  if (game.mode === "play" && mlen > 0.05) {
+    move.normalize();
+    player.pos.addScaledVector(move, spd * dt).setLength(R);
+    player.facing.lerp(move, 1 - Math.pow(0.0001, dt)).normalize();
+    tangent(player.facing, tmp2.copy(player.pos).normalize()).normalize();
+    player.runPhase += dt * spd * 1.6;
+  } else {
+    player.runPhase *= 1 - Math.min(1, dt * 8);
+  }
+
+  // collisions: push out of trees/houses/rocks/NPCs
+  for (const c of COLLIDERS) {
+    tmp.copy(player.pos).sub(c.pos);
+    const d = tmp.length();
+    if (d < c.r && d > 1e-4) {
+      player.pos.copy(c.pos).addScaledVector(tmp.normalize(), c.r).setLength(R);
+    }
+  }
+
+  // jump physics
+  if (!player.grounded) {
+    player.h += player.vh * dt;
+    player.vh -= 24 * dt;
+    if (player.h <= 0) { player.h = 0; player.vh = 0; player.grounded = true; }
+  }
+
+  // place model
+  const n2 = player.pos.clone().normalize();
+  player.g.position.copy(player.pos).addScaledVector(n2, player.h);
+  player.g.up.copy(n2);
+  tmp.copy(player.g.position).add(player.facing);
+  player.g.lookAt(tmp);
+
+  // limb animation
+  const u = player.g.userData;
+  const s = Math.sin(player.runPhase);
+  u.legL.rotation.x = s * 0.9; u.legR.rotation.x = -s * 0.9;
+  u.armL.rotation.x = -s * 0.7; u.armR.rotation.x = s * 0.7;
+
+  // camera
+  const back = player.facing.clone().negate();
+  const camTarget = player.pos.clone().addScaledVector(n2, player.h + 6.2).addScaledVector(back, 10.5);
+  camera.position.lerp(camTarget, 1 - Math.pow(0.001, dt));
+  if (camera.position.length() < R + 2.5) camera.position.setLength(R + 2.5); // never dip inside the planet
+  camera.up.copy(n2);
+  tmp.copy(player.pos).addScaledVector(n2, 2.2);
+  camera.lookAt(tmp);
+}
+
+function updateDogs(dt) {
+  let leader = player;
+  for (const d of game.dogs) {
+    const n = d.pos.clone().normalize();
+    const dd = d.pos.distanceTo(leader.pos);
+    if (dd > 2.2) {
+      const dir = leader.pos.clone().sub(d.pos);
+      tangent(dir, n).normalize();
+      const s = Math.min(11, (dd - 2.2) * 4);
+      d.pos.addScaledVector(dir, s * dt).setLength(R);
+      d.facing.lerp(dir, 1 - Math.pow(0.001, dt)).normalize();
+      tangent(d.facing, d.pos.clone().normalize()).normalize();
+      d.trot += dt * (4 + s);
+    } else {
+      d.trot *= 1 - Math.min(1, dt * 6);
+    }
+    d.wag += dt * 10;
+    placeDog(d);
+    leader = d;
+  }
+  // park dogs wander & play
+  for (const d of game.parkDogs) {
+    d.t -= dt;
+    if (d.t <= 0) {
+      const a = rand(0, Math.PI * 2), rr = rand(0, PARK.r - 2);
+      d.target = parkCenter.clone().add(V(PARK.lat + Math.sin(a) * rr * 0.2, PARK.lon + Math.cos(a) * rr * 0.2).sub(parkCenter).setLength(rr));
+      d.t = rand(2, 5);
+    }
+    if (d.target) {
+      const n = d.pos.clone().normalize();
+      const dir = d.target.clone().sub(d.pos);
+      if (dir.length() > 0.4) {
+        tangent(dir, n).normalize();
+        d.pos.addScaledVector(dir, 4.5 * dt).setLength(R);
+        d.facing.copy(dir);
+        d.trot += dt * 9;
+      }
+    }
+    d.wag += dt * 12;
+    placeDog(d);
+  }
+}
+function placeDog(d) {
+  const n = d.pos.clone().normalize();
+  d.g.position.copy(d.pos);
+  d.g.up.copy(n);
+  tmp.copy(d.pos).add(d.facing);
+  d.g.lookAt(tmp);
+  const u = d.g.userData;
+  const s = Math.sin(d.trot);
+  u.legs.forEach((l, i) => l.rotation.x = (i % 2 ? s : -s) * 0.7);
+  u.tail.rotation.z = Math.sin(d.wag) * 0.5;
+}
+
+function updateNPCs(dt, t) {
+  nearNPC = null;
+  let best = 4.5;
+  for (const n of NPCS) {
+    n.idle += dt;
+    const nUp = n.g.position.clone().normalize();
+    n.g.position.copy(nUp.multiplyScalar(R + Math.abs(Math.sin(n.idle * 1.5)) * 0.04));
+    const dd = player.pos.distanceTo(n.pos);
+    if (dd < best) { best = dd; nearNPC = n; }
+    // quest marker
+    const idx = NPCS.indexOf(n);
+    const available = game.mode === "play" && game.questIdx === -1 && !game.completed.has(idx);
+    n.markEl.style.display = available ? "block" : "none";
+    if (available) project(n.markEl, n.pos, 2.6);
+  }
+  // talk prompt
+  const canTalk = game.mode === "play" && nearNPC;
+  $("prompt").style.display = canTalk ? "block" : "none";
+  if (canTalk) {
+    const idx = NPCS.indexOf(nearNPC);
+    $("promptText").textContent = (game.questIdx === -1 && !game.completed.has(idx))
+      ? `Talk to ${nearNPC.name}` : `Chat with ${nearNPC.name}`;
+  }
+  // dialog bubble follows speaker
+  if (game.mode === "dialog" && game.dialog) project($("bubble"), game.dialog.npc.pos, 3.2);
+}
+
+function project(el, worldPos, lift = 0) {
+  tmp.copy(worldPos).add(worldPos.clone().normalize().multiplyScalar(lift));
+  tmp.project(camera);
+  if (tmp.z > 1) { el.style.display = "none"; return; }
+  el.style.left = (tmp.x * 0.5 + 0.5) * innerWidth + "px";
+  el.style.top = (-tmp.y * 0.5 + 0.5) * innerHeight + "px";
+}
+
+/* ============================================================
+   Clouds / ambience
+============================================================ */
+function updateClouds(dt) {
+  for (const c of clouds) {
+    c.orbit.a += c.orbit.speed * dt;
+    const { r, a, tilt } = c.orbit;
+    c.g.position.set(Math.cos(a) * r, Math.sin(tilt) * r * 0.5 + 8, Math.sin(a) * r);
+    c.g.lookAt(0, 0, 0);
+  }
+  if (beam.visible) {
+    beam.material.opacity = 0.22 + Math.sin(performance.now() * 0.004) * 0.08;
+    beam.rotation.y += dt * 0.5;
+  }
+}
+
+/* ============================================================
+   Main loop
+============================================================ */
+const clock = new THREE.Clock();
+let titleAngle = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const dtRaw = clock.getDelta();
+  const dt = Math.min(dtRaw > 0 ? dtRaw : 0.016, 0.05);
+
+  if (game.mode === "title") {
+    titleAngle += dt * 0.12;
+    camera.position.set(Math.cos(titleAngle) * 88, 34, Math.sin(titleAngle) * 88);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(0, 0, 0);
+  } else {
+    updatePlayer(dt);
+    updateDogs(dt);
+    updateLeashes();
+    updateNPCs(dt);
+    // delivery check
+    if (game.mode === "play" && game.dogs.length &&
+        player.pos.distanceTo(parkCenter) < PARK.r + 1.5) {
+      deliverDogs();
+    }
+  }
+  updateClouds(dt);
+
+  // floaters
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.life -= dt;
+    if (f.life <= 0) { f.el.remove(); floaters.splice(i, 1); continue; }
+    project(f.el, f.p, 3 + (1.4 - f.life) * 2);
+    f.el.style.opacity = Math.min(1, f.life);
+  }
+
+  renderer.render(scene, camera);
+}
+loop();
+
+/* ============================================================
+   Start
+============================================================ */
+function hideOverlay(el) {
+  el.classList.add("hidden");
+  setTimeout(() => { if (el.classList.contains("hidden")) el.style.display = "none"; }, 600);
+}
+$("startBtn").addEventListener("click", () => {
+  hideOverlay($("title"));
+  $("questlog").style.display = "block";
+  $("money").style.display = "flex";
+  game.mode = "play";
+  renderQuestLog();
+  // snap camera behind player
+  const n = player.pos.clone().normalize();
+  camera.position.copy(player.pos).addScaledVector(n, 6.2).addScaledVector(player.facing, -10.5);
+});
+$("againBtn").addEventListener("click", () => $("endcard").classList.add("hidden"));
+
+/* debug/testing hooks via URL params */
+{
+  const qs = new URLSearchParams(location.search);
+  if (qs.has("autostart")) $("startBtn").click();
+  if (qs.has("walk")) keys["w"] = true;
+  if (qs.has("run")) { keys["w"] = true; keys["shift"] = true; }
+  if (qs.has("quest")) {
+    $("startBtn").click();
+    game.questIdx = parseInt(qs.get("quest") || "0", 10);
+    spawnQuestDogs(NPCS[game.questIdx]);
+    beam.visible = true;
+    renderQuestLog();
+  }
+  if (qs.has("tp")) {
+    const [la, lo] = qs.get("tp").split(",").map(Number);
+    player.pos.copy(V(la, lo));
+    const nn = player.pos.clone().normalize();
+    camera.position.copy(player.pos).addScaledVector(nn, 6.2).addScaledVector(player.facing, -10.5).setLength(R + 6);
+  }
+  if (qs.has("talk")) {
+    const i = parseInt(qs.get("talk") || "0", 10);
+    $("startBtn").click();
+    player.pos.copy(V(NPCS[i].lat + 2.5, NPCS[i].lon + 2.5));
+    setTimeout(() => onInteract(), 800);
+  }
+}
+</script>
+</body>
+</html>
