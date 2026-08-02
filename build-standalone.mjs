@@ -1,13 +1,13 @@
 /**
- * build-standalone.mjs — produce a single self-contained city.html.
+ * build-standalone.mjs — produce a single self-contained copy of a game page.
  *
- * city.html loads three.js from unpkg via an import map, which is fine for
+ * The games load three.js from unpkg via an import map, which is fine for
  * local use but fails anywhere that blocks external hosts (a strict CSP, an
  * offline machine, a sandboxed embed). This inlines three.js and
  * BufferGeometryUtils so the result needs nothing from the network.
  *
  *   npm i three@0.160.0
- *   node build-standalone.mjs [outfile]
+ *   node build-standalone.mjs [infile] [outfile]      # defaults to city.html
  *
  * Each library is wrapped in its own IIFE rather than pasted at top level:
  * the minified three build uses short identifiers (em, td, Ne, w …) that
@@ -18,12 +18,13 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = process.argv[2] || resolve(here, "city.standalone.html");
+const src = process.argv[2] || "city.html";
+const out = process.argv[3] || resolve(here, src.replace(/\.html$/, "") + ".standalone.html");
 const req = p => readFileSync(resolve(here, p), "utf8");
 
 const THREE_SRC = req("node_modules/three/build/three.module.min.js");
 const BGU_SRC = req("node_modules/three/examples/jsm/utils/BufferGeometryUtils.js");
-const PAGE = req("city.html");
+const PAGE = req(src);
 
 /* ---- three: turn the trailing `export{a as A,…}` into a returned object ---- */
 function bundleThree(src) {
