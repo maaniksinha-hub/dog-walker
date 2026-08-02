@@ -3,7 +3,8 @@
 `trail.html` — nature trails, woods, meadows, a river running down to the sea.
 Open the file in a browser; nothing to install.
 
-**Play it online:** https://claude.ai/code/artifact/3327b25b-b71a-4803-8181-ed10d76af0d6
+**Play it online:** https://maaniksinha-hub.github.io/dog-walker/ (public)
+Also at https://claude.ai/code/artifact/3327b25b-b71a-4803-8181-ed10d76af0d6 (private)
 
 Nothing earlier was touched. `index.html` and `poc.html` (the tiny-planet
 originals) and `city.html` (the city version, with its own link and its own
@@ -112,7 +113,7 @@ seen.
 
 | | |
 |---|---|
-| `W A S D` | walk · `Shift` to lengthen your stride |
+| `W A S D` | walk (3.4 m/s) · `Shift` to stride out (6.0 m/s) |
 | drag | look around |
 | `SPACE` | hold the lead steady, or reassure a frightened dog |
 | `E` | knock, sit, let the dog drink, crouch down, say hello |
@@ -121,6 +122,19 @@ seen.
 | `1`–`4` | radio · `T` cycle weather · drag the dials for sky and weather |
 
 Debug: `?go` · `?h=17.5` · `?wx=mist` · `?at=x,z` · `?dog=aoi` · `?steps=N`.
+
+## Movement
+
+Walking is 3.4 m/s and striding out is 6.0 m/s, reached in about a twelfth of
+a second. Uphill costs you up to 40% of that, but only uphill: the grade is
+measured along the direction you are actually travelling, so contouring and
+descending are free. Taxing the raw slope magnitude instead — as an earlier
+version did — quietly capped you at two-thirds speed almost everywhere.
+
+Dog paces run 1.75–3.3 m/s so a healthy dog can match a brisk human; heeling
+means matching your pace within what the animal can manage, rather than a
+fixed fraction of it. The old boy genuinely cannot keep up with a run, and
+you will feel that in the lead — which is the intended lesson.
 
 ## Known limits
 
