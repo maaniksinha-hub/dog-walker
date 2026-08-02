@@ -3,6 +3,16 @@
 `city.html` — an open-world city built for exploration, companionship, and the
 pleasure of a slow walk. Open the file in a browser; nothing to install.
 
+**Play it online:** https://claude.ai/code/artifact/a4e701c5-9cad-4470-b890-68113a7773b8
+
+That hosted copy is built by `build-standalone.mjs`, which inlines three.js so
+the page makes no network requests at all:
+
+```sh
+npm i three@0.160.0
+node build-standalone.mjs        # -> city.standalone.html
+```
+
 The original tiny-planet game is untouched: `index.html` (3D) and `poc.html`
 (the 2D canvas proof of concept) still work exactly as they did.
 
