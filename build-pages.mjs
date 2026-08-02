@@ -17,10 +17,15 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, process.argv[2] || "site");
 mkdirSync(join(out, "vendor"), { recursive: true });
 
+// games that pull three.js and need their import map rewritten
 const GAMES = [
-  { file: "trail.html", title: "The Quiet Miles" },
-  { file: "city.html", title: "The Long Walk" },
+  { file: "trail.html", out: "trail.html" },
+  { file: "city.html", out: "city.html" },
+  // the original tiny-planet game; renamed because index.html is the front page
+  { file: "index.html", out: "planet.html" },
 ];
+// plain-canvas pages that need no rewriting at all
+const STATIC = [{ file: "poc.html", out: "poc.html" }];
 
 cpSync(resolve(here, "node_modules/three/build/three.module.min.js"), join(out, "vendor/three.module.min.js"));
 cpSync(resolve(here, "node_modules/three/examples/jsm/utils/BufferGeometryUtils.js"), join(out, "vendor/BufferGeometryUtils.js"));
@@ -39,9 +44,17 @@ for (const g of GAMES) {
   if (html === before) throw new Error(`${g.file}: no import map to rewrite`);
   // the addons prefix maps to vendor/, so flatten the utils path
   html = html.replace('"three/addons/utils/BufferGeometryUtils.js"', '"three/addons/BufferGeometryUtils.js"');
+  // the originals also pull a webfont; the site should not depend on one
+  html = html.replace(/<link rel="preconnect"[^>]*>\s*/g, "")
+             .replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\s*/g, "");
   if (html.includes("unpkg.com")) throw new Error(`${g.file}: a unpkg reference survived`);
-  writeFileSync(join(out, g.file), html);
-  console.log(`${g.file} -> ${(html.length / 1e6).toFixed(2)} MB (three.js vendored)`);
+  writeFileSync(join(out, g.out), html);
+  console.log(`${g.file} -> ${g.out}  ${(html.length / 1e6).toFixed(2)} MB (three.js vendored)`);
+}
+for (const f of STATIC) {
+  const html = readFileSync(resolve(here, f.file), "utf8");
+  writeFileSync(join(out, f.out), html);
+  console.log(`${f.file} -> ${f.out}  (no dependencies)`);
 }
 
 writeFileSync(join(out, ".nojekyll"), "");
