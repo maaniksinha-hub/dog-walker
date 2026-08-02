@@ -1235,7 +1235,28 @@ for (const c of CLIENTS) {
   bulb.position.set(d.x, y + 2.3, d.z);
   scene.add(post, bulb);
   c.bulb = bulb;
+
+  const beacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 1.5, 16, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffc27a, transparent: true, opacity: 0,
+                                  depthWrite: false, side: THREE.DoubleSide })
+  );
+  beacon.position.set(d.x, y + 8, d.z);
+  scene.add(beacon);
+  c.beacon = beacon;
 }
+/* the beacons are only lit when you are free to take a dog out, they fade in
+   with distance rather than shouting, and they go out once you are at the door */
+function updateBeacons(dt) {
+  const free = game_ready && !walk.active;
+  for (const c of CLIENTS) {
+    const d = Math.hypot(c.door.x - player.pos.x, c.door.z - player.pos.z);
+    const want = free ? clamp(smooth(9, 26, d) * (1 - smooth(150, 240, d)), 0, 1) * 0.16 : 0;
+    c.beacon.material.opacity = damp(c.beacon.material.opacity, want * (0.75 + Math.sin(now * 1.6 + c.door.x) * 0.25), 2.5, dt);
+    c.beacon.visible = c.beacon.material.opacity > 0.004;
+  }
+}
+let game_ready = false;
 
 /* ============================================================
    11 · leash + dog simulation
@@ -1246,6 +1267,15 @@ const walk = {
   districts: new Set(),
 };
 
+/* a short-lived pose layered over the walk cycle, so the dog can answer you */
+function gesture(d, name, dur) { d.gesture = name; d.gestureT = dur; d.gestureLen = dur; }
+function dogSpeak(d) {
+  const deep = d.arch ? d.arch.size > 1.05 : false;
+  if (d.calm !== undefined && d.calm < 0.45) { audio.whine(deep); gesture(d, "tilt", 1.6); }
+  else if (d.energy !== undefined && d.energy < 0.32) { audio.pant(deep); gesture(d, "sit", 2.2); }
+  else if (rnd() < 0.4) { audio.bark(deep); gesture(d, "bow", 1.5); }
+  else { audio.huff(deep); gesture(d, "wag", 1.6); }
+}
 function makeDog(client) {
   const a = ARCHETYPES[client.type];
   const g = dogBody(client.coat, client.accent, a.size);
@@ -1432,16 +1462,38 @@ function updateDog(d, dt) {
   d.gait += dt * (2.2 + sp * 3.4);
   d.wag += dt * (3 + d.calm * 7 + (d.state === "greet" ? 9 : 0));
 
+  // the dog speaks up on its own schedule
+  d.gestureT = (d.gestureT || 0) - dt;
+  d.voiceT = (d.voiceT === undefined ? rr(5, 12) : d.voiceT) - dt;
+  if (d.voiceT <= 0) { d.voiceT = rr(8, 20) * (d.calm > 0.7 ? 1.5 : 0.75); dogSpeak(d); }
+
+  let tailAmp = 0.15 + d.calm * 0.45, headTilt = 0, bodyPitch = 0, bodyRoll = 0, drop = 0, hop = 0;
+  if (d.gestureT > 0) {
+    const ease = Math.sin(clamp(d.gestureT / d.gestureLen, 0, 1) * Math.PI);
+    switch (d.gesture) {
+      case "wag":   tailAmp = 1.15; hop = Math.abs(Math.sin(now * 11)) * 0.05 * ease; break;
+      case "tilt":  headTilt = 0.55 * ease; break;
+      case "shake": bodyRoll = Math.sin(now * 30) * 0.42 * ease; break;
+      case "bow":   bodyPitch = 0.55 * ease; tailAmp = 1.0; break;
+      case "hop":   hop = Math.abs(Math.sin(now * 9)) * 0.3 * ease; tailAmp = 1.1; break;
+      case "sit":   drop = 0.14 * ease; bodyPitch = -0.30 * ease; break;
+      case "lie":   drop = 0.26 * ease; tailAmp = 0.3; break;
+    }
+  }
+  if (d.state === "rest") { drop = Math.max(drop, 0.22); }
+  if (d.gesture === "wag" && d.gestureT > 0) d.wag += dt * 16;
+
   const y = heightAt(d.pos.x, d.pos.z);
-  d.g.position.set(d.pos.x, y, d.pos.z);
-  d.g.rotation.y = d.yaw;
+  d.g.position.set(d.pos.x, y - drop + hop, d.pos.z);
+  d.g.rotation.set(bodyPitch, d.yaw, bodyRoll);
   const u = d.g.userData;
   const s = Math.sin(d.gait) * clamp(sp * 0.5, 0.05, 0.55);
-  u.legs.forEach((l, i) => l.rotation.x = (i % 2 ? s : -s) * (i < 2 ? 1 : -1));
-  u.tail.rotation.z = Math.sin(d.wag) * (0.15 + d.calm * 0.45);
+  const legFold = drop > 0.02 ? 0 : 1;
+  u.legs.forEach((l, i) => l.rotation.x = (i % 2 ? s : -s) * (i < 2 ? 1 : -1) * legFold);
+  u.tail.rotation.z = Math.sin(d.wag) * tailAmp;
   u.tail.rotation.x = -0.9 + (1 - d.calm) * 0.9;                 // tail drops when uneasy
   u.head.position.y = 0.70 - (d.state === "sniff" ? 0.19 : 0) - (1 - d.calm) * 0.05;
-  u.head.rotation.x = d.state === "sniff" ? 0.55 : 0;
+  u.head.rotation.set(d.state === "sniff" ? 0.55 : 0, 0, headTilt);
   u.ears.forEach((e, i) => e.rotation.x = (1 - d.calm) * -0.5);
 }
 
@@ -1579,6 +1631,7 @@ function updateOtherDogs(dt) {
       if (!o._greeted) {
         o._greeted = 1; walk.greets++; rep.add(0.4);
         d.calm = clamp(d.calm + 0.12, 0, 1);
+        audio.bark(d.arch.size > 1.05); gesture(d, "bow", 1.6);
         whisper(pick([`${d.name} and a stranger, nose to nose. The whole negotiation takes four seconds.`,
                       `Two tails going. They've decided they're friends.`,
                       `${d.name} says hello in the only language that matters.`]));
@@ -1852,6 +1905,46 @@ const audio = {
     o.connect(g).connect(this.verb);
     o.start(t); o.stop(t + dur);
   },
+  whine(deep) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter();
+    f.type = "bandpass"; f.frequency.value = deep ? 620 : 850; f.Q.value = 3.5;
+    o.type = "sawtooth";
+    const b = deep ? 380 : 520;
+    o.frequency.setValueAtTime(b, t);
+    o.frequency.linearRampToValueAtTime(b * 1.45, t + 0.22);
+    o.frequency.linearRampToValueAtTime(b * 0.9, t + 0.55);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.045, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(f).connect(g).connect(this.verb);
+    o.start(t); o.stop(t + 0.65);
+  },
+  pant(deep) {
+    if (!this.ready) return;
+    const t0 = this.ctx.currentTime;
+    for (let k = 0; k < 6; k++) {
+      const tt = t0 + k * 0.26;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter();
+      o.type = "sawtooth"; o.frequency.value = 90;
+      f.type = "bandpass"; f.frequency.value = (deep ? 700 : 950) * (k % 2 ? 1.15 : 1);
+      g.gain.setValueAtTime(0.03, tt);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.16);
+      o.connect(f).connect(g).connect(this.verb);
+      o.start(tt); o.stop(tt + 0.2);
+    }
+  },
+  huff(deep) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter();
+    o.type = "sawtooth"; o.frequency.value = deep ? 120 : 170;
+    f.type = "lowpass"; f.frequency.value = deep ? 520 : 700;
+    g.gain.setValueAtTime(0.05, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(f).connect(g).connect(this.verb);
+    o.start(t); o.stop(t + 0.28);
+  },
   bark(deep) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
@@ -1997,7 +2090,7 @@ function findFocus() {
 
   // client doors
   for (const c of CLIENTS) {
-    if (!near(c.door.x, c.door.z, 3.4)) continue;
+    if (!near(c.door.x, c.door.z, 6.0)) continue;
     if (walk.active && walk.client === c) return { kind: "dropoff", label: `See ${c.dog} home`, client: c };
     if (!walk.active) return { kind: "pickup", label: `Knock — ${c.name}'s door`, client: c };
   }
@@ -2049,6 +2142,7 @@ function interact() {
       walk.drinks++; rep.add(0.6);
       whisper(`${d.name} drinks like it's the best water in the city. It might be.`);
       audio.blip(520, .1, "sine", .05);
+      setTimeout(() => { if (walk.dog === d) { gesture(d, "shake", 1.1); audio.huff(d.arch.size > 1.05); } }, 2600);
       break;
     }
     case "rest": {
@@ -2058,6 +2152,8 @@ function interact() {
       d.calm = clamp(d.calm + 0.2, 0, 1);
       walk.rests++; rep.add(0.8);
       resting = 5.5;
+      gesture(d, "lie", 6);
+      audio.huff(d.arch.size > 1.05);
       whisper(pick([
         `You sit. ${d.name} leans against your leg and watches the street.`,
         `Nothing happens for a while. That was the point.`,
@@ -2074,7 +2170,10 @@ function interact() {
       whisper(pick([`${d.name} pushes their head into your hand.`,
                     `Two ears, one good scratch. The world gets simpler.`,
                     `${d.name} closes their eyes.`]));
-      audio.blip(320, .18, "sine", .04);
+      gesture(d, "tilt", 0.9);
+      setTimeout(() => { if (walk.dog === d) gesture(d, "wag", 2.4); }, 800);
+      audio.huff(d.arch.size > 1.05);
+      d.voiceT = Math.max(d.voiceT || 0, 3);
       break;
     }
     case "talk": {
@@ -2260,7 +2359,13 @@ function drawMap() {
   }
   // client doors you know
   for (const c of CLIENTS) {
-    if (!(rep.trust[c.id] > 0)) continue;
+    // show every door once you've walked anywhere near it, not only ones
+    // you've already worked for — otherwise the job is unfindable
+    const known = rep.trust[c.id] > 0 || [...visited].some(v => {
+      const [i, j] = v.split(",").map(Number);
+      return Math.hypot(i * MAPCELL - c.door.x, j * MAPCELL - c.door.z) < 70;
+    });
+    if (!known) continue;
     g.fillStyle = "#a8593c";
     g.beginPath(); g.arc(p(c.door.x), p(c.door.z), 4.5, 0, 7); g.fill();
     g.fillStyle = "rgba(70,58,44,.8)"; g.font = "13px Georgia, serif"; g.textAlign = "left";
@@ -2551,7 +2656,9 @@ function begin() {
   player.pos.set(c.door.x + 7, 0, c.door.z + 7);
   cam.tYaw = cam.yaw = Math.atan2(c.door.x - player.pos.x, c.door.z - player.pos.z);
   const partOfDay = time.h < 5 ? "small hours" : time.h < 12 ? "morning" : time.h < 17.5 ? "afternoon" : time.h < 21 ? "evening" : "night";
-  setTimeout(() => whisper(`${SEASONS[world.season % 4].name}, ${partOfDay}. ${c.name}'s door is the one with the lamp over it.`), 1400);
+  game_ready = true;
+  setTimeout(() => whisper(`${SEASONS[world.season % 4].name}, ${partOfDay}. ${c.name}'s door is the one with the lamp over it — knock, and take the dog out.`), 1400);
+  setTimeout(() => { if (!walk.active) whisper("Warm light over a doorway means someone there has a dog who needs walking."); }, 15000);
   setInterval(persist, 20000);
 }
 $("begin").addEventListener("click", begin);
