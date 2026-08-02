@@ -2306,29 +2306,32 @@ function updatePlayer(dt) {
   if (stick) { mx += stick.x; mz -= stick.y; }
   if (resting > 0) { mx = 0; mz = 0; }
 
+  // Camera-relative basis. Forward is (sin y, cos y), so screen-right is
+  // forward × up = (-cos y, sin y). The previous form used (cos y, -sin y),
+  // which is exactly its negation — D strafed left.
   const len = Math.hypot(mx, mz);
   const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
   let wx_ = 0, wz_ = 0;
   if (len > 0.05) {
     mx /= Math.max(1, len); mz /= Math.max(1, len);
-    wx_ = mx * cy + mz * sy;
-    wz_ = -mx * sy + mz * cy;
+    wx_ = mz * sy - mx * cy;
+    wz_ = mz * cy + mx * sy;
   }
   // a walking pace by default; shift is a brisk one, never a sprint
-  let base = keys["shift"] ? 4.0 : 2.15;
+  let base = keys["shift"] ? 6.0 : 3.4;
   // a strong dog on a taut leash makes you work
   if (walk.dog) base *= 1 - walk.dog.tension * 0.34 * walk.dog.arch.pull * 0.6;
   if (holdKey()) base *= 0.62;
 
   const target = V3(wx_ * base, 0, wz_ * base);
-  player.vel.x = damp(player.vel.x, target.x, 8, dt);
-  player.vel.z = damp(player.vel.z, target.z, 8, dt);
+  player.vel.x = damp(player.vel.x, target.x, 16, dt);
+  player.vel.z = damp(player.vel.z, target.z, 16, dt);
   player.pos.x += player.vel.x * dt;
   player.pos.z += player.vel.z * dt;
   resolve(player.pos, 0.42);
 
   player.speed = Math.hypot(player.vel.x, player.vel.z);
-  if (player.speed > 0.2) player.yaw = damp(player.yaw, Math.atan2(player.vel.x, player.vel.z), 9, dt);
+  if (player.speed > 0.2) player.yaw = damp(player.yaw, Math.atan2(player.vel.x, player.vel.z), 15, dt);
   player.bob += dt * (1.6 + player.speed * 2.6);
 
   const y = heightAt(player.pos.x, player.pos.z);

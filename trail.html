@@ -244,7 +244,7 @@
   <p class="sub">Trails through woods and long grass, a river that goes down to the sea,
      and dogs who already know the way. Nothing to win. Walk slowly and let the day turn.</p>
   <div id="keys">
-    <span class="key">W A S D</span><span>walk &nbsp;·&nbsp; <b>shift</b> to lengthen your stride</span>
+    <span class="key">W A S D</span><span>walk &nbsp;·&nbsp; hold <b>shift</b> to stride out</span>
     <span class="key">drag</span><span>look around</span>
     <span class="key">SPACE</span><span>hold the lead steady — the heart of it</span>
     <span class="key">E</span><span>knock, sit, fill a bowl, crouch down</span>
@@ -1308,8 +1308,8 @@ canvas.addEventListener("pointerdown", e => {
 });
 addEventListener("pointermove", e => {
   if (!drag || e.pointerId !== drag.id) return;
-  cam.tYaw -= (e.clientX - drag.x) * 0.0055;
-  cam.tPitch = clamp(cam.tPitch + (e.clientY - drag.y) * 0.0035, -0.2, 0.95);
+  cam.tYaw -= (e.clientX - drag.x) * 0.0075;
+  cam.tPitch = clamp(cam.tPitch + (e.clientY - drag.y) * 0.0048, -0.2, 0.95);
   drag.x = e.clientX; drag.y = e.clientY;
 });
 addEventListener("pointerup", e => { if (drag && e.pointerId === drag.id) { drag = null; canvas.classList.remove("dragging"); } });
@@ -1334,11 +1334,11 @@ if ("ontouchstart" in window) $("touch").style.display = "block";
    12 · dogs and their people
 ============================================================ */
 const ARCH = {
-  rescue:  { label: "anxious rescue", size: 1.00, pace: 1.55, pull: 0.85, curiosity: 0.55, anxiety: 1.0, stamina: 0.75, sniff: 1.0, leash: 3.4 },
-  old:     { label: "old boy",        size: 1.08, pace: 1.05, pull: 0.35, curiosity: 0.70, anxiety: 0.25, stamina: 0.35, sniff: 1.5, leash: 3.0 },
-  puppy:   { label: "puppy",          size: 0.74, pace: 1.90, pull: 1.10, curiosity: 1.60, anxiety: 0.40, stamina: 0.55, sniff: 1.2, leash: 3.8 },
-  escape:  { label: "escape artist",  size: 1.14, pace: 2.05, pull: 1.70, curiosity: 1.20, anxiety: 0.30, stamina: 1.00, sniff: 0.8, leash: 4.2 },
-  regular: { label: "the regular",    size: 1.02, pace: 1.50, pull: 0.60, curiosity: 0.90, anxiety: 0.20, stamina: 0.90, sniff: 1.0, leash: 3.5 },
+  rescue:  { label: "anxious rescue", size: 1.00, pace: 2.40, pull: 0.85, curiosity: 0.55, anxiety: 1.0, stamina: 0.75, sniff: 1.0, leash: 3.9 },
+  old:     { label: "old boy",        size: 1.08, pace: 1.75, pull: 0.35, curiosity: 0.70, anxiety: 0.25, stamina: 0.35, sniff: 1.5, leash: 3.5 },
+  puppy:   { label: "puppy",          size: 0.74, pace: 3.00, pull: 1.10, curiosity: 1.60, anxiety: 0.40, stamina: 0.55, sniff: 1.2, leash: 4.3 },
+  escape:  { label: "escape artist",  size: 1.14, pace: 3.30, pull: 1.70, curiosity: 1.20, anxiety: 0.30, stamina: 1.00, sniff: 0.8, leash: 4.7 },
+  regular: { label: "the regular",    size: 1.02, pace: 2.40, pull: 0.60, curiosity: 0.90, anxiety: 0.20, stamina: 0.90, sniff: 1.0, leash: 4.0 },
 };
 
 const CLIENTS = [
@@ -1505,7 +1505,7 @@ function updateDog(d, dt) {
   const heelAng = player.yaw + 2.4;
   const heelPt = V3(px + Math.sin(heelAng) * 1.5, 0, pz + Math.cos(heelAng) * 1.5);
   switch (d.state) {
-    case "heel":   desired = heelPt; speed = a.pace * clamp(player.speed / 2.2, 0.25, 1.35); break;
+    case "heel":   desired = heelPt; speed = clamp(player.speed * 1.12, a.pace * 0.3, a.pace * 1.5); break;
     case "sniff":  desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = 0.55; break;
     case "pull":   desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = a.pace * 1.25 * a.pull; break;
     case "freeze": desired = V3(d.pos.x, 0, d.pos.z); speed = 0; break;
@@ -1518,8 +1518,8 @@ function updateDog(d, dt) {
   const dl = Math.hypot(dx, dz) || 1;
   const arrive = clamp(dl / 1.5, 0, 1);
   const heldBack = holdKey() ? 0.42 : 1;
-  d.vel.x = damp(d.vel.x, dx / dl * speed * arrive * heldBack, 5, dt);
-  d.vel.z = damp(d.vel.z, dz / dl * speed * arrive * heldBack, 5, dt);
+  d.vel.x = damp(d.vel.x, dx / dl * speed * arrive * heldBack, 8, dt);
+  d.vel.z = damp(d.vel.z, dz / dl * speed * arrive * heldBack, 8, dt);
   const dox = d.pos.x, doz = d.pos.z;
   d.pos.x += d.vel.x * dt;
   d.pos.z += d.vel.z * dt;
@@ -2472,23 +2472,32 @@ function updatePlayer(dt) {
   if (resting > 0) { mx = 0; mz = 0; }
 
   const len = Math.hypot(mx, mz);
+  // Camera-relative basis. Forward is (sin y, cos y), so screen-right is
+  // forward × up = (-cos y, sin y). The previous form used (cos y, -sin y),
+  // which is exactly its negation — D strafed left.
   const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
   let wxD = 0, wzD = 0;
   if (len > 0.05) {
     mx /= Math.max(1, len); mz /= Math.max(1, len);
-    wxD = mx * cy + mz * sy;
-    wzD = -mx * sy + mz * cy;
+    wxD = mz * sy - mx * cy;
+    wzD = mz * cy + mx * sy;
   }
-  let base = keys["shift"] ? 4.0 : 2.2;
-  if (walk.dog) base *= 1 - walk.dog.tension * 0.34 * walk.dog.arch.pull * 0.6;
-  if (holdKey()) base *= 0.62;
-  // uphill is work, downhill is not
-  const sl = slopeAt(player.pos.x, player.pos.z);
-  base *= lerp(1, 0.55, clamp(sl * 1.3, 0, 1));
+  let base = keys["shift"] ? 6.0 : 3.4;
+  if (walk.dog) base *= 1 - walk.dog.tension * 0.28 * walk.dog.arch.pull * 0.6;
+  if (holdKey()) base *= 0.70;
+  // Uphill is work; downhill and traversing a contour are not. Scaling by the
+  // raw slope magnitude taxed every direction equally, which on rolling ground
+  // meant you were almost always walking at two-thirds speed for no visible
+  // reason. Take the grade along the way you're actually going.
+  if (len > 0.05) {
+    const px0 = player.pos.x, pz0 = player.pos.z;
+    const grade = (heightAt(px0 + wxD * 1.4, pz0 + wzD * 1.4) - heightAt(px0, pz0)) / 1.4;
+    base *= lerp(1, 0.6, clamp(grade * 1.15, 0, 1));
+  }
 
   const tx = wxD * base, tz = wzD * base;
-  player.vel.x = damp(player.vel.x, tx, 8, dt);
-  player.vel.z = damp(player.vel.z, tz, 8, dt);
+  player.vel.x = damp(player.vel.x, tx, 16, dt);
+  player.vel.z = damp(player.vel.z, tz, 16, dt);
 
   const ox = player.pos.x, oz = player.pos.z, oy = heightAt(ox, oz);
   player.pos.x += player.vel.x * dt;
@@ -2506,7 +2515,7 @@ function updatePlayer(dt) {
   moveOn(player.pos, 0.45);
 
   player.speed = Math.hypot(player.vel.x, player.vel.z);
-  if (player.speed > 0.2) player.yaw = damp(player.yaw, Math.atan2(player.vel.x, player.vel.z), 9, dt);
+  if (player.speed > 0.2) player.yaw = damp(player.yaw, Math.atan2(player.vel.x, player.vel.z), 15, dt);
   player.bob += dt * (1.6 + player.speed * 2.6);
 
   const y = heightAt(player.pos.x, player.pos.z);
@@ -2525,8 +2534,8 @@ function updatePlayer(dt) {
   markVisited(player.pos.x, player.pos.z);
   if (walk.active) walk.places.add(biomeAt(player.pos.x, player.pos.z));
 
-  cam.yaw = damp(cam.yaw, cam.tYaw, 9, dt);
-  cam.pitch = damp(cam.pitch, cam.tPitch, 9, dt);
+  cam.yaw = damp(cam.yaw, cam.tYaw, 14, dt);
+  cam.pitch = damp(cam.pitch, cam.tPitch, 14, dt);
   cam.dist = damp(cam.dist, resting > 0 ? 4.6 : cam.tDist, 3, dt);
   const cd = cam.dist;
   const ex = player.pos.x - Math.sin(cam.yaw) * Math.cos(cam.pitch) * cd;
