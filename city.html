@@ -1,0 +1,2587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>THE LONG WALK — a calm city, and the dogs who know it</title>
+<style>
+  :root {
+    --ink: #2a2320;
+    --paper: #f7efe2;
+    --warm: #c98a4b;
+    --soft: rgba(247,239,226,.72);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #10161c; }
+  body {
+    font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    color: var(--paper);
+    -webkit-font-smoothing: antialiased;
+  }
+  #c { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+  #c.dragging { cursor: grabbing; }
+  #c.photo { cursor: crosshair; }
+
+  /* ---------- HUD: as little as possible ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+
+  /* the whisper line — the game's only narrator */
+  #whisper {
+    position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%);
+    font-size: 17px; font-style: italic; letter-spacing: .2px;
+    color: var(--soft); text-shadow: 0 2px 14px rgba(0,0,0,.85);
+    opacity: 0; transition: opacity 1.1s ease; text-align: center;
+    max-width: min(620px, 84vw); line-height: 1.5;
+  }
+  #whisper.on { opacity: 1; }
+
+  #prompt {
+    position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%);
+    font-size: 15px; letter-spacing: .4px; color: var(--paper);
+    text-shadow: 0 2px 12px rgba(0,0,0,.8);
+    opacity: 0; transition: opacity .35s ease; pointer-events: none;
+    display: flex; align-items: center; gap: 9px;
+  }
+  #prompt.on { opacity: .92; }
+  .key {
+    display: inline-block; border: 1px solid rgba(247,239,226,.55);
+    border-radius: 5px; padding: 2px 8px; font-size: 11px; letter-spacing: 1px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    background: rgba(20,16,14,.35);
+  }
+
+  /* dog state — three faint dots near the bottom-left, only when they matter */
+  #care {
+    position: absolute; left: 26px; bottom: 26px;
+    display: flex; gap: 14px; align-items: flex-end;
+    opacity: 0; transition: opacity .8s ease;
+  }
+  #care.on { opacity: 1; }
+  .meter { width: 34px; }
+  .meter .lab {
+    font-size: 9px; letter-spacing: 1.6px; text-transform: uppercase;
+    color: rgba(247,239,226,.5); margin-bottom: 5px; font-family: ui-monospace, monospace;
+  }
+  .meter .bar { height: 2px; background: rgba(247,239,226,.2); border-radius: 2px; overflow: hidden; }
+  .meter .fill { height: 100%; width: 100%; background: var(--soft); transition: width .4s linear, background .6s ease; }
+  .meter.low .fill { background: #e0a05a; }
+
+  /* leash tension — a subtle arc, bottom centre */
+  #tension {
+    position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+    width: 190px; height: 3px; border-radius: 3px;
+    background: rgba(247,239,226,.14);
+    opacity: 0; transition: opacity .5s ease;
+  }
+  #tension.on { opacity: 1; }
+  #tensionFill {
+    height: 100%; width: 0%; border-radius: 3px;
+    background: rgba(247,239,226,.55); transition: background .3s ease;
+  }
+
+  /* ---------- the instrument: sky / weather / radio ---------- */
+  #instrument {
+    position: absolute; right: 24px; bottom: 24px;
+    display: flex; align-items: flex-end; gap: 18px;
+    pointer-events: auto; opacity: .34; transition: opacity .45s ease;
+  }
+  #instrument:hover, #instrument.awake { opacity: 1; }
+
+  .dial { position: relative; width: 74px; height: 74px; cursor: grab; }
+  .dial.dragging { cursor: grabbing; }
+  .dial svg { display: block; overflow: visible; }
+  .dial .cap {
+    position: absolute; left: 0; right: 0; top: 78px; text-align: center;
+    font-size: 9px; letter-spacing: 1.7px; text-transform: uppercase;
+    color: rgba(247,239,226,.55); font-family: ui-monospace, monospace;
+    white-space: nowrap;
+  }
+
+  #radio { pointer-events: auto; }
+  #radioBody {
+    background: rgba(28,22,19,.62); border: 1px solid rgba(247,239,226,.22);
+    border-radius: 8px; padding: 9px 12px 10px; width: 168px;
+    backdrop-filter: blur(7px);
+  }
+  #radioName {
+    font-size: 12px; letter-spacing: .8px; color: var(--paper);
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  }
+  #radioName small { font-size: 9px; letter-spacing: 1.4px; color: rgba(247,239,226,.45); font-family: ui-monospace, monospace; }
+  #dialStrip { display: flex; gap: 3px; margin-top: 8px; }
+  #dialStrip button {
+    flex: 1; height: 16px; border: 0; border-radius: 3px; cursor: pointer;
+    background: rgba(247,239,226,.16); transition: background .25s ease;
+  }
+  #dialStrip button:hover { background: rgba(247,239,226,.34); }
+  #dialStrip button.on { background: var(--warm); }
+
+  /* ---------- overlays: map, album, title ---------- */
+  .sheet {
+    position: fixed; inset: 0; z-index: 9;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(12,10,9,.72); backdrop-filter: blur(9px);
+    opacity: 0; pointer-events: none; transition: opacity .5s ease;
+  }
+  .sheet.on { opacity: 1; pointer-events: auto; }
+  .sheet .close {
+    position: absolute; top: 22px; right: 26px; font-size: 12px;
+    letter-spacing: 1.6px; color: rgba(247,239,226,.55); cursor: pointer;
+    font-family: ui-monospace, monospace; text-transform: uppercase;
+  }
+  #mapWrap { text-align: center; }
+  #mapCanvas {
+    background: #efe3cd; border-radius: 3px;
+    box-shadow: 0 30px 90px rgba(0,0,0,.6);
+    max-width: 92vw; max-height: 74vh;
+  }
+  #mapNote {
+    margin-top: 16px; font-size: 14px; font-style: italic;
+    color: rgba(247,239,226,.6); letter-spacing: .3px;
+  }
+
+  #albumWrap { width: min(880px, 90vw); }
+  #albumWrap h2 {
+    font-size: 15px; letter-spacing: 3px; text-transform: uppercase;
+    font-weight: 400; color: rgba(247,239,226,.6); margin-bottom: 20px;
+    text-align: center; font-family: ui-monospace, monospace;
+  }
+  #wall {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 16px; max-height: 66vh; overflow-y: auto; padding: 4px;
+  }
+  #wall figure {
+    background: var(--paper); padding: 8px 8px 0; border-radius: 2px;
+    box-shadow: 0 12px 30px rgba(0,0,0,.5); transform: rotate(var(--r, 0deg));
+  }
+  #wall img { width: 100%; display: block; border-radius: 1px; }
+  #wall figcaption {
+    font-size: 10px; color: #6b5c4c; padding: 7px 2px 9px;
+    letter-spacing: .4px; text-align: center; font-style: italic;
+  }
+  #wall .empty { grid-column: 1/-1; text-align: center; color: rgba(247,239,226,.45); font-style: italic; padding: 40px 0; }
+
+  /* ---------- title ---------- */
+  #title {
+    position: fixed; inset: 0; z-index: 12;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 30px;
+    background: linear-gradient(180deg, rgba(18,20,26,.35) 0%, rgba(18,16,14,.8) 100%);
+    transition: opacity 1.4s ease;
+  }
+  #title.gone { opacity: 0; pointer-events: none; }
+  #title h1 {
+    font-size: clamp(34px, 7vw, 76px); font-weight: 400;
+    letter-spacing: clamp(6px, 1.6vw, 16px); text-indent: clamp(6px, 1.6vw, 16px);
+    text-shadow: 0 6px 40px rgba(0,0,0,.75); margin-bottom: 18px;
+  }
+  #title .sub {
+    font-size: clamp(14px, 1.9vw, 18px); font-style: italic;
+    color: rgba(247,239,226,.72); max-width: 30em; line-height: 1.65; margin-bottom: 34px;
+  }
+  #keys {
+    display: grid; grid-template-columns: auto 1fr; gap: 8px 16px;
+    font-size: 13px; color: rgba(247,239,226,.68); text-align: left;
+    margin-bottom: 36px; max-width: 480px; line-height: 1.4;
+  }
+  #keys > span:nth-child(odd) { justify-self: end; }
+  #begin {
+    font-family: inherit; font-size: 14px; letter-spacing: 4px; text-transform: uppercase;
+    color: var(--paper); background: transparent;
+    border: 1px solid rgba(247,239,226,.5); border-radius: 2px;
+    padding: 15px 42px; cursor: pointer; transition: all .5s ease;
+  }
+  #begin:hover { background: rgba(247,239,226,.1); letter-spacing: 6px; }
+
+  /* ---------- photo mode ---------- */
+  #finder { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .35s ease; }
+  #finder.on { opacity: 1; }
+  #finder .bar { position: absolute; left: 0; right: 0; height: 9vh; background: rgba(10,8,7,.9); }
+  #finder .bar.t { top: 0; } #finder .bar.b { bottom: 0; }
+  #finder .grid { position: absolute; inset: 9vh 0; }
+  #finder .grid i {
+    position: absolute; background: rgba(247,239,226,.16);
+  }
+  #finder .info {
+    position: absolute; bottom: calc(9vh + 16px); left: 30px;
+    font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 1.6px;
+    color: rgba(247,239,226,.7);
+  }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 8; }
+
+  /* ---------- reputation card on dropoff ---------- */
+  #card {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-46%);
+    z-index: 7; width: min(430px, 86vw);
+    background: rgba(24,19,16,.82); backdrop-filter: blur(12px);
+    border: 1px solid rgba(247,239,226,.18); border-radius: 4px;
+    padding: 28px 32px; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity .7s ease, transform .7s ease;
+  }
+  #card.on { opacity: 1; transform: translate(-50%,-50%); }
+  #card h3 { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; font-weight: 400;
+             color: rgba(247,239,226,.5); margin-bottom: 16px; font-family: ui-monospace, monospace; }
+  #card .line { font-size: 15px; font-style: italic; line-height: 1.6; color: rgba(247,239,226,.9); margin-bottom: 18px; }
+  #card .stats { font-size: 12px; color: rgba(247,239,226,.55); line-height: 1.9; font-family: ui-monospace, monospace; letter-spacing: .6px; }
+
+  #touch { position: fixed; left: 0; bottom: 0; width: 45vw; height: 45vh; z-index: 1; display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="touch"></div>
+
+<div id="hud">
+  <div id="whisper"></div>
+  <div id="prompt"><span class="key" id="promptKey">E</span><span id="promptText"></span></div>
+
+  <div id="care">
+    <div class="meter" id="mEnergy"><div class="lab">rest</div><div class="bar"><div class="fill"></div></div></div>
+    <div class="meter" id="mWater"><div class="lab">water</div><div class="bar"><div class="fill"></div></div></div>
+    <div class="meter" id="mCalm"><div class="lab">calm</div><div class="bar"><div class="fill"></div></div></div>
+  </div>
+
+  <div id="tension"><div id="tensionFill"></div></div>
+
+  <div id="instrument">
+    <div class="dial" id="skyDial">
+      <svg width="74" height="74" viewBox="0 0 74 74">
+        <circle cx="37" cy="37" r="30" fill="rgba(28,22,19,.5)" stroke="rgba(247,239,226,.22)" stroke-width="1"/>
+        <path id="skyArc" d="" fill="none" stroke="rgba(247,239,226,.3)" stroke-width="1" stroke-dasharray="2 3"/>
+        <circle id="skyKnob" cx="37" cy="7" r="5" fill="#f4d9a8"/>
+      </svg>
+      <div class="cap" id="skyCap">7:00</div>
+    </div>
+
+    <div class="dial" id="wxDial">
+      <svg width="74" height="74" viewBox="0 0 74 74">
+        <circle cx="37" cy="37" r="30" fill="rgba(28,22,19,.5)" stroke="rgba(247,239,226,.22)" stroke-width="1"/>
+        <g id="wxTicks"></g>
+        <line id="wxHand" x1="37" y1="37" x2="37" y2="13" stroke="rgba(247,239,226,.8)" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="37" cy="37" r="2.5" fill="rgba(247,239,226,.8)"/>
+      </svg>
+      <div class="cap" id="wxCap">clear</div>
+    </div>
+
+    <div id="radio">
+      <div id="radioBody">
+        <div id="radioName"><span id="stName">City sound</span><small id="stTag">AMBIENT</small></div>
+        <div id="dialStrip"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="finder">
+  <div class="bar t"></div><div class="bar b"></div>
+  <div class="grid">
+    <i style="left:33.33%;top:0;width:1px;height:100%"></i>
+    <i style="left:66.66%;top:0;width:1px;height:100%"></i>
+    <i style="top:33.33%;left:0;height:1px;width:100%"></i>
+    <i style="top:66.66%;left:0;height:1px;width:100%"></i>
+  </div>
+  <div class="info" id="finderInfo">50mm · f/2</div>
+</div>
+<div id="flash"></div>
+
+<div id="card">
+  <h3 id="cardWho">home again</h3>
+  <div class="line" id="cardLine"></div>
+  <div class="stats" id="cardStats"></div>
+</div>
+
+<div class="sheet" id="mapSheet">
+  <span class="close" data-close="mapSheet">M · close</span>
+  <div id="mapWrap">
+    <canvas id="mapCanvas" width="900" height="900"></canvas>
+    <div id="mapNote"></div>
+  </div>
+</div>
+
+<div class="sheet" id="albumSheet">
+  <span class="close" data-close="albumSheet">P · close</span>
+  <div id="albumWrap">
+    <h2>the wall above the desk</h2>
+    <div id="wall"></div>
+  </div>
+</div>
+
+<div id="title">
+  <h1>THE LONG WALK</h1>
+  <p class="sub">A city that keeps its own hours, and dogs who will teach you its corners.
+     There is nothing to win here. Walk slowly; the place will start to know you.</p>
+  <div id="keys">
+    <span class="key">W A S D</span><span>walk &nbsp;·&nbsp; <b>shift</b> to pick up the pace</span>
+    <span class="key">drag</span><span>look around the street</span>
+    <span class="key">SPACE</span><span>hold the leash steady — the heart of it</span>
+    <span class="key">E</span><span>knock, sit, fill a bowl, say hello</span>
+    <span class="key">C</span><span>raise the camera &nbsp;·&nbsp; <b>P</b> the photo wall</span>
+    <span class="key">M</span><span>the map you're drawing as you go</span>
+    <span class="key">1-4</span><span>the radio &nbsp;·&nbsp; <b>drag the dials</b> for sky and weather</span>
+  </div>
+  <button id="begin">step outside</button>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.min.js",
+  "three/addons/": "./vendor/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/BufferGeometryUtils.js";
+
+/* ============================================================
+   0 · small tools
+============================================================ */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+const damp = (a, b, l, dt) => lerp(a, b, 1 - Math.exp(-l * dt));
+let seed = 20260801;
+const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+const rr = (a, b) => a + rnd() * (b - a);
+const pick = arr => arr[Math.floor(rnd() * arr.length) % arr.length];
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/* ============================================================
+   1 · renderer, camera, grade
+   Warm grade: ACES tonemapping + a sun that is never white.
+============================================================ */
+const canvas = $("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0xbfc9cf, 0.0035);
+
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.25, 1400);
+camera.position.set(0, 6, 14);
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const sun = new THREE.DirectionalLight(0xffd9a8, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -46; sun.shadow.camera.right = 46;
+sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
+sun.shadow.camera.near = 40; sun.shadow.camera.far = 260;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.04;
+scene.add(sun, sun.target);
+
+const hemi = new THREE.HemisphereLight(0xbcd6e8, 0x6b6155, 0.9);
+scene.add(hemi);
+// a floor under the shadows, so a shaded street is still a place you can see
+const fill = new THREE.AmbientLight(0x9fb2c4, 0.35);
+scene.add(fill);
+
+/* ============================================================
+   2 · the sky you can drag
+============================================================ */
+const skyUniforms = {
+  uTop:     { value: new THREE.Color(0x3f7fc4) },
+  uHorizon: { value: new THREE.Color(0xcfe0ea) },
+  uGround:  { value: new THREE.Color(0x8e8577) },
+  uSunDir:  { value: V3(0, 1, 0) },
+  uSunCol:  { value: new THREE.Color(0xffe6bd) },
+  uSunI:    { value: 1 },
+  uNight:   { value: 0 },
+  uHaze:    { value: 0 },
+};
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(700, 32, 20),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyUniforms,
+    vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      varying vec3 vD;
+      uniform vec3 uTop, uHorizon, uGround, uSunDir, uSunCol;
+      uniform float uSunI, uNight, uHaze;
+      float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+      void main(){
+        vec3 d = normalize(vD);
+        float t = d.y;
+        vec3 col = mix(uGround, uHorizon, smoothstep(-0.22, 0.02, t));
+        col = mix(col, uTop, smoothstep(0.02, 0.62, t));
+        col = mix(col, uHorizon, uHaze * (1.0 - smoothstep(0.0, 0.45, t)) * 0.85);
+        float sd = max(dot(d, normalize(uSunDir)), 0.0);
+        col += uSunCol * pow(sd, 900.0) * 6.0 * uSunI;
+        col += uSunCol * pow(sd, 6.0) * 0.30 * uSunI;
+        if (uNight > 0.01 && t > 0.0) {
+          vec3 g = floor(d * 260.0);
+          float s = hash(g);
+          float star = smoothstep(0.9976, 0.9994, s) * smoothstep(0.0, 0.3, t);
+          col += vec3(star) * uNight * 0.9;
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }`
+  })
+);
+sky.frustumCulled = false;
+scene.add(sky);
+
+/* keyframed skies. hour -> palette. the whole grade leans warm. */
+const SKY_KEYS = [
+  { h: 0,    top: 0x0a1424, hor: 0x1c2b3e, gnd: 0x14161c, sun: 0x9fb6d8, i: 0.10, amb: 0.30, fog: 0x14202e, fd: 0.0050, ex: 0.92, night: 1 },
+  { h: 5.2,  top: 0x1d3050, hor: 0x5a5265, gnd: 0x33302f, sun: 0xd0a0a0, i: 0.30, amb: 0.45, fog: 0x4a4a55, fd: 0.0058, ex: 0.96, night: 0.6 },
+  { h: 6.6,  top: 0x5b83b4, hor: 0xe0a878, gnd: 0x6a5f52, sun: 0xffbb7a, i: 1.30, amb: 0.70, fog: 0xc9a98e, fd: 0.0044, ex: 1.04, night: 0 },
+  { h: 9,    top: 0x4a86c8, hor: 0xc9dcea, gnd: 0x8a8073, sun: 0xffe3b8, i: 2.20, amb: 0.90, fog: 0xc3d2dc, fd: 0.0032, ex: 1.05, night: 0 },
+  { h: 13,   top: 0x3f7fc4, hor: 0xd2e2ec, gnd: 0x958b7d, sun: 0xfff0d6, i: 2.60, amb: 1.00, fog: 0xcbd9e2, fd: 0.0028, ex: 1.02, night: 0 },
+  { h: 17.4, top: 0x5182bb, hor: 0xecc79a, gnd: 0x8a7b68, sun: 0xffd396, i: 2.10, amb: 0.85, fog: 0xd8bd9c, fd: 0.0034, ex: 1.08, night: 0 },
+  { h: 19.2, top: 0x2f5c94, hor: 0xe89a5c, gnd: 0x6b5a4a, sun: 0xff9d52, i: 1.45, amb: 0.62, fog: 0xc08a63, fd: 0.0042, ex: 1.12, night: 0 },
+  { h: 20.4, top: 0x1b3358, hor: 0x8d5f6b, gnd: 0x3c3630, sun: 0xd2795e, i: 0.55, amb: 0.42, fog: 0x6a5058, fd: 0.0052, ex: 1.00, night: 0.45 },
+  { h: 22,   top: 0x0d1a2e, hor: 0x2a3348, gnd: 0x1a1c22, sun: 0xa8b8d4, i: 0.14, amb: 0.32, fog: 0x1e2836, fd: 0.0052, ex: 0.93, night: 1 },
+  { h: 24,   top: 0x0a1424, hor: 0x1c2b3e, gnd: 0x14161c, sun: 0x9fb6d8, i: 0.10, amb: 0.30, fog: 0x14202e, fd: 0.0050, ex: 0.92, night: 1 },
+];
+const _cA = new THREE.Color(), _cB = new THREE.Color();
+function skyAt(h) {
+  h = ((h % 24) + 24) % 24;
+  let i = 0;
+  while (i < SKY_KEYS.length - 2 && SKY_KEYS[i + 1].h <= h) i++;
+  const a = SKY_KEYS[i], b = SKY_KEYS[i + 1];
+  const t = clamp((h - a.h) / (b.h - a.h), 0, 1);
+  const mixc = (ka, kb) => _cA.setHex(ka).lerp(_cB.setHex(kb), t).clone();
+  return {
+    top: mixc(a.top, b.top), hor: mixc(a.hor, b.hor), gnd: mixc(a.gnd, b.gnd), sun: mixc(a.sun, b.sun),
+    i: lerp(a.i, b.i, t), amb: lerp(a.amb, b.amb, t),
+    fog: mixc(a.fog, b.fog), fd: lerp(a.fd, b.fd, t),
+    ex: lerp(a.ex, b.ex, t), night: lerp(a.night, b.night, t),
+  };
+}
+
+/* ============================================================
+   3 · weather — five moods, each one a different city
+============================================================ */
+const WEATHER = [
+  { id: "clear",    name: "clear",     fog: 0.55, light: 1.00, sat: 1.00, rain: 0,    snow: 0, wet: 0,   wind: 0.25, out: 1.00 },
+  { id: "overcast", name: "overcast",  fog: 1.30, light: 0.52, sat: 0.80, rain: 0,    snow: 0, wet: 0.2, wind: 0.45, out: 0.85 },
+  { id: "rain",     name: "rain",      fog: 1.70, light: 0.34, sat: 0.72, rain: 1,    snow: 0, wet: 1,   wind: 0.70, out: 0.28 },
+  { id: "fog",      name: "fog",       fog: 5.20, light: 0.46, sat: 0.62, rain: 0,    snow: 0, wet: 0.5, wind: 0.15, out: 0.50 },
+  { id: "snow",     name: "first snow",fog: 2.10, light: 0.62, sat: 0.72, rain: 0,    snow: 1, wet: 0.3, wind: 0.35, out: 0.60 },
+];
+const wx = { idx: 0, ...WEATHER[0], target: WEATHER[0] };
+function setWeather(i, quiet) {
+  i = ((i % WEATHER.length) + WEATHER.length) % WEATHER.length;
+  wx.idx = i; wx.target = WEATHER[i];
+  $("wxCap").textContent = WEATHER[i].name;
+  $("wxHand").setAttribute("transform", `rotate(${i * (300 / (WEATHER.length - 1)) - 150} 37 37)`);
+  if (!quiet) whisper({
+    clear: "The clouds thin out. Light comes back to the stone.",
+    overcast: "A grey lid slides over the city. Everything softens.",
+    rain: "Rain. The streets empty out, and the walk becomes private.",
+    fog: "Fog comes up off the water. The harbour turns into a painting.",
+    snow: "First snow. The city goes quiet in a way it never does otherwise.",
+  }[WEATHER[i].id]);
+  audio.onMoodChange();
+}
+{ // weather dial ticks
+  let g = "";
+  for (let i = 0; i < WEATHER.length; i++) {
+    const a = (i * (300 / (WEATHER.length - 1)) - 150) * Math.PI / 180;
+    const x1 = 37 + Math.sin(a) * 25, y1 = 37 - Math.cos(a) * 25;
+    const x2 = 37 + Math.sin(a) * 29, y2 = 37 - Math.cos(a) * 29;
+    g += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="rgba(247,239,226,.35)" stroke-width="1"/>`;
+  }
+  $("wxTicks").innerHTML = g;
+}
+
+/* ============================================================
+   4 · world shape
+   flat city, a hill in the north-west, water along the south.
+============================================================ */
+const WORLD = 560, HALF = WORLD / 2;
+const HILL = { x: -175, z: -165, r: 155 };
+const WATER_Z = 202;
+
+function heightAt(x, z) {
+  const d = Math.hypot(x - HILL.x, z - HILL.z);
+  let h = 21 * smooth(HILL.r, 38, d);
+  const w = smooth(WATER_Z - 8, WATER_Z + 16, z);
+  h = h * (1 - w) - 6.5 * w;
+  h += Math.sin(x * 0.0105) * 0.9 + Math.cos(z * 0.0122) * 0.9;
+  return h;
+}
+const isWater = (x, z) => z > WATER_Z + 4;
+
+/* districts — the clients live in them, so the dogs pull you through them */
+const DISTRICTS = [
+  { id: "hillside",  name: "The Hillside",  x: -172, z: -160, tone: 0x9a9c8e, note: "wide views, old dogs, manicured calm" },
+  { id: "oldtown",   name: "The Old Town",  x: -18,  z: -46,  tone: 0x9d968a, note: "cobbles, shopkeepers, the smell of bread" },
+  { id: "market",    name: "The Market",    x: 62,   z: -8,   tone: 0xa39a88, note: "stalls from six, gone by two" },
+  { id: "apartments",name: "The Apartments",x: 186,  z: -84,  tone: 0x8f8f8b, note: "lived-in, loud, warm" },
+  { id: "park",      name: "The Green Belt",x: -92,  z: 78,   tone: 0x6f8a55, note: "the exhale of the map" },
+  { id: "harbor",    name: "The Harbour",   x: 118,  z: 158,  tone: 0x87938f, note: "big sky, gulls, benches facing out" },
+  { id: "riverside", name: "The Riverside", x: -196, z: 150,  tone: 0x82857e, note: "quiet, textural, a place to be alone" },
+];
+function districtAt(x, z) {
+  let best = DISTRICTS[0], bd = Infinity;
+  for (const d of DISTRICTS) {
+    const dd = (x - d.x) ** 2 + (z - d.z) ** 2;
+    if (dd < bd) { bd = dd; best = d; }
+  }
+  return best;
+}
+const PARK = { x: -92, z: 78, r: 74 };
+const inPark = (x, z) => Math.hypot(x - PARK.x, z - PARK.z) < PARK.r;
+
+/* ============================================================
+   5 · ground: one painted texture for the whole city
+============================================================ */
+const BLOCK = 56, ROADW = 13;
+const LINES = [];
+for (let v = -HALF; v <= HALF + 1; v += BLOCK) LINES.push(v);
+
+function paintGround() {
+  const S = 2048, cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  const p = v => (v + HALF) / WORLD * S;
+  const px = u => u / WORLD * S;
+
+  // base: district tones, softly blended by painting blurred blobs.
+  // keep the blobs tighter than the district spacing — at radius 150 the
+  // park's green reached clear across the Old Town and greened the cobbles.
+  g.fillStyle = "#8a8a80"; g.fillRect(0, 0, S, S);
+  g.filter = "blur(30px)";
+  for (const d of DISTRICTS) {
+    g.fillStyle = "#" + d.tone.toString(16).padStart(6, "0");
+    g.beginPath(); g.arc(p(d.x), p(d.z), px(105), 0, 7); g.fill();
+  }
+  g.filter = "none";
+
+  // park lawn
+  const lawn = g.createRadialGradient(p(PARK.x), p(PARK.z), px(10), p(PARK.x), p(PARK.z), px(PARK.r));
+  lawn.addColorStop(0, "#7fa05e"); lawn.addColorStop(.72, "#75955a"); lawn.addColorStop(1, "rgba(120,150,90,0)");
+  g.fillStyle = lawn; g.beginPath(); g.arc(p(PARK.x), p(PARK.z), px(PARK.r), 0, 7); g.fill();
+
+  // water
+  g.fillStyle = "#3d5361";
+  g.fillRect(0, p(WATER_Z + 4), S, S - p(WATER_Z + 4));
+  // quay stone
+  g.fillStyle = "#8d8a80";
+  g.fillRect(0, p(WATER_Z - 9), S, px(13));
+
+  // streets
+  g.lineCap = "butt";
+  for (const L of LINES) {
+    if (L > WATER_Z - 12) continue;
+    for (const axis of [0, 1]) {
+      const isMain = Math.abs(L % (BLOCK * 3)) < 1;
+      g.strokeStyle = "#5a5852";
+      g.lineWidth = px(isMain ? ROADW + 5 : ROADW);
+      g.beginPath();
+      if (axis === 0) { g.moveTo(p(L), 0); g.lineTo(p(L), p(WATER_Z - 4)); }
+      else { g.moveTo(0, p(L)); g.lineTo(S, p(L)); }
+      g.stroke();
+      // pale sidewalk edging
+      g.strokeStyle = "rgba(206,203,192,.62)";
+      g.lineWidth = px(isMain ? ROADW + 12 : ROADW + 8);
+      g.globalCompositeOperation = "destination-over";
+      g.beginPath();
+      if (axis === 0) { g.moveTo(p(L), 0); g.lineTo(p(L), p(WATER_Z - 4)); }
+      else { g.moveTo(0, p(L)); g.lineTo(S, p(L)); }
+      g.stroke();
+      g.globalCompositeOperation = "source-over";
+    }
+  }
+  // tram line through the middle
+  g.strokeStyle = "#5d5a55"; g.lineWidth = px(2);
+  for (const off of [-2.2, 2.2]) {
+    g.beginPath(); g.moveTo(0, p(-46 + off)); g.lineTo(p(WATER_Z), p(-46 + off)); g.stroke();
+  }
+
+  // park paths — hand-wandering curves
+  g.strokeStyle = "#b8a888"; g.lineWidth = px(3.4); g.lineCap = "round";
+  for (let i = 0; i < 5; i++) {
+    g.beginPath();
+    const a0 = rr(0, 7);
+    g.moveTo(p(PARK.x + Math.cos(a0) * PARK.r), p(PARK.z + Math.sin(a0) * PARK.r));
+    for (let k = 1; k <= 4; k++) {
+      const a = a0 + k * rr(0.6, 1.3);
+      const rad = PARK.r * (1 - k / 5.5) * rr(0.6, 1.1);
+      g.quadraticCurveTo(
+        p(PARK.x + Math.cos(a - .4) * rad * 1.25), p(PARK.z + Math.sin(a - .4) * rad * 1.25),
+        p(PARK.x + Math.cos(a) * rad), p(PARK.z + Math.sin(a) * rad));
+    }
+    g.stroke();
+  }
+  // pond
+  g.fillStyle = "#5b7f88";
+  g.beginPath(); g.ellipse(p(PARK.x + 22), p(PARK.z + 14), px(19), px(13), .4, 0, 7); g.fill();
+
+  // cobbles in the old town / market: speckle
+  g.globalAlpha = .1;
+  for (let i = 0; i < 12000; i++) {
+    const x = rr(-150, 130), z = rr(-120, 40);
+    if (Math.hypot(x - PARK.x, z - PARK.z) < PARK.r) continue;
+    g.fillStyle = rnd() < .5 ? "#000" : "#fff";
+    g.fillRect(p(x), p(z), 2, 2);
+  }
+  // general grain
+  for (let i = 0; i < 40000; i++) {
+    g.fillStyle = rnd() < .5 ? "#000" : "#fff";
+    g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6);
+  }
+  g.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+const groundTex = paintGround();
+const groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.94, metalness: 0.0 });
+const groundGeo = new THREE.PlaneGeometry(WORLD, WORLD, 150, 150);
+groundGeo.rotateX(-Math.PI / 2);
+{
+  const pos = groundGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  groundGeo.computeVertexNormals();
+}
+const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+groundMesh.receiveShadow = true;
+scene.add(groundMesh);
+
+/* water */
+const waterMat = new THREE.MeshStandardMaterial({
+  color: 0x2d4552, roughness: 0.14, metalness: 0.35, transparent: true, opacity: 0.94
+});
+const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD * 1.6, 420, 60, 20), waterMat);
+water.geometry.rotateX(-Math.PI / 2);
+water.position.set(0, -1.2, WATER_Z + 200);
+scene.add(water);
+const waterBase = water.geometry.attributes.position.array.slice();
+
+/* ============================================================
+   6 · the city — buildings, merged for speed
+============================================================ */
+function facadeTexture(lit) {
+  const S = 256, cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  g.fillStyle = lit ? "#000" : "#cfc6b6"; g.fillRect(0, 0, S, S);
+  const cols = 4, rows = 4;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const w = S / cols, h = S / rows;
+    const x = c * w + w * .22, y = r * h + h * .18;
+    const ww = w * .56, hh = h * .48;
+    if (lit) {
+      const on = rnd() < .42;
+      g.fillStyle = on ? `rgba(255,${190 + rnd() * 50 | 0},${120 + rnd() * 70 | 0},1)` : "#000";
+      g.fillRect(x, y, ww, hh);
+    } else {
+      g.fillStyle = "#3c4750"; g.fillRect(x, y, ww, hh);
+      g.fillStyle = "rgba(255,255,255,.10)"; g.fillRect(x, y, ww, hh * .3);
+      g.fillStyle = "#b4a892"; g.fillRect(x - 2, y + hh, ww + 4, 3);   // sill
+    }
+  }
+  if (!lit) { // masonry grain
+    g.globalAlpha = .12;
+    for (let i = 0; i < 1400; i++) { g.fillStyle = rnd() < .5 ? "#000" : "#fff"; g.fillRect(rnd() * S, rnd() * S, 2, 2); }
+    g.globalAlpha = 1;
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const facadeTex = facadeTexture(false);
+const windowTex = facadeTexture(true);
+
+const FACADES = [0xd8cdb8, 0xc9b7a0, 0xb8a68f, 0xd2c2ac, 0xa89684, 0xc3b6a4, 0xbfa98d];
+const buildingBuckets = FACADES.map(c => ({ color: c, geos: [] }));
+const roofGeos = [];    // flat parapets
+const pitchGeos = [];   // tiled pitched roofs
+const RECTS = [];      // {x,z,hw,hd} axis-aligned colliders
+const DOORS = [];      // candidate client doors {x,z,ang,district}
+
+/* one massing volume: a box with facade UVs scaled to keep windows life-sized */
+function volume(cx, cy, cz, w, h, d, bucket) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv;
+  const su = (w + d) / 2 / 9, sv = h / 9;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  g.translate(cx, cy, cz);
+  buildingBuckets[bucket].geos.push(g);
+}
+
+function addBuilding(cx, cz, w, d, h, bucket, style) {
+  const base = heightAt(cx, cz);
+  // the main mass, sunk 10m so it stays buried on a slope
+  volume(cx, base + (h + 10) / 2 - 10, cz, w, h + 10, d, bucket);
+
+  if (style === "pitched") {
+    // gable, as a 4-sided pyramid squashed along one axis
+    const rh = rr(2.2, 3.6);
+    const roof = new THREE.CylinderGeometry(0.001, Math.max(w, d) * 0.72, rh, 4);
+    roof.rotateY(Math.PI / 4);
+    roof.scale(1, 1, (d / w) * 0.92);
+    roof.translate(cx, base + h + rh / 2, cz);
+    pitchGeos.push(roof);
+  } else {
+    const cap = new THREE.BoxGeometry(w + 0.7, 0.9, d + 0.7);
+    cap.translate(cx, base + h + 0.2, cz);
+    roofGeos.push(cap);
+    if (style === "stepped") {
+      // a smaller volume set back on top — breaks up the skyline
+      const w2 = w * rr(0.45, 0.7), d2 = d * rr(0.45, 0.7), h2 = rr(3, 9);
+      volume(cx + rr(-1, 1), base + h + h2 / 2 + 0.6, cz + rr(-1, 1), w2, h2, d2, bucket);
+      const cap2 = new THREE.BoxGeometry(w2 + 0.6, 0.8, d2 + 0.6);
+      cap2.translate(cx, base + h + h2 + 1.0, cz);
+      roofGeos.push(cap2);
+    }
+    if (rnd() < 0.4) {  // rooftop clutter: tanks, vents, a stair head
+      const bw = rr(1.2, 2.6);
+      const bx = new THREE.BoxGeometry(bw, rr(1.2, 2.4), bw);
+      bx.translate(cx + rr(-w / 3, w / 3), base + h + 1.4, cz + rr(-d / 3, d / 3));
+      roofGeos.push(bx);
+    }
+  }
+  RECTS.push({ x: cx, z: cz, hw: w / 2, hd: d / 2 });
+  return base;
+}
+
+/* block-by-block generation */
+const PROPS = { benches: [], lamps: [], bowls: [], trees: [], hydrants: [], viewpoints: [] };
+
+for (let bi = 0; bi < LINES.length - 1; bi++) {
+  for (let bj = 0; bj < LINES.length - 1; bj++) {
+    const cx = (LINES[bi] + LINES[bi + 1]) / 2;
+    const cz = (LINES[bj] + LINES[bj + 1]) / 2;
+    if (isWater(cx, cz)) continue;
+    const dist = districtAt(cx, cz);
+    const usable = BLOCK - ROADW - 7;
+    const half = usable / 2;
+
+    if (inPark(cx, cz) || dist.id === "park") {
+      // trees, benches, no buildings
+      for (let i = 0; i < 7; i++) {
+        const x = cx + rr(-half, half), z = cz + rr(-half, half);
+        if (!inPark(x, z)) continue;
+        PROPS.trees.push({ x, z, s: rr(0.85, 1.5) });
+      }
+      if (rnd() < .55) PROPS.benches.push({ x: cx + rr(-half, half), z: cz + rr(-half, half), a: rr(0, 6.28) });
+      if (rnd() < .3) PROPS.bowls.push({ x: cx + rr(-half, half), z: cz + rr(-half, half) });
+      continue;
+    }
+    if (dist.id === "harbor" && cz > WATER_Z - BLOCK) continue;
+
+    // district style
+    let n, hmin, hmax, wmin, wmax;
+    switch (dist.id) {
+      case "hillside":   n = 2; hmin = 7;  hmax = 12; wmin = 13; wmax = 20; break;
+      case "oldtown":    n = 5; hmin = 11; hmax = 19; wmin = 9;  wmax = 15; break;
+      case "market":     n = 4; hmin = 9;  hmax = 16; wmin = 10; wmax = 16; break;
+      case "apartments": n = 3; hmin = 18; hmax = 34; wmin = 15; wmax = 24; break;
+      case "harbor":     n = 2; hmin = 8;  hmax = 15; wmin = 16; wmax = 26; break;
+      case "riverside":  n = 2; hmin = 7;  hmax = 13; wmin = 18; wmax = 28; break;
+      default:           n = 3; hmin = 10; hmax = 18; wmin = 11; wmax = 17;
+    }
+    const placed = [];
+    for (let k = 0; k < n * 2 && placed.length < n; k++) {
+      const w = rr(wmin, wmax), d = rr(wmin, wmax);
+      const x = cx + rr(-half + w / 2, half - w / 2);
+      const z = cz + rr(-half + d / 2, half - d / 2);
+      let ok = true;
+      for (const q of placed) if (Math.abs(q.x - x) < (q.w + w) / 2 + 1.5 && Math.abs(q.z - z) < (q.d + d) / 2 + 1.5) { ok = false; break; }
+      if (!ok) continue;
+      placed.push({ x, z, w, d });
+      const h = rr(hmin, hmax);
+      // low, older districts get tiled gables; the tall ones step back
+      const style = (dist.id === "hillside" || dist.id === "riverside" || (dist.id === "oldtown" && rnd() < .45))
+        ? "pitched" : (h > 20 && rnd() < .55 ? "stepped" : "flat");
+      addBuilding(x, z, w, d, h, Math.floor(rnd() * FACADES.length), style);
+      // a door on the side facing the nearest street
+      const toStreetX = (Math.abs(x - LINES[bi]) < Math.abs(x - LINES[bi + 1])) ? -1 : 1;
+      DOORS.push({
+        x: x + toStreetX * (w / 2 + 1.4), z: z + rr(-d / 4, d / 4),
+        ang: toStreetX > 0 ? Math.PI / 2 : -Math.PI / 2, district: dist.id
+      });
+    }
+    // street furniture along the block edge
+    if (rnd() < .8) PROPS.lamps.push({ x: LINES[bi] + ROADW * .75, z: cz + rr(-half, half) });
+    if (rnd() < .5) PROPS.benches.push({ x: LINES[bi] + ROADW * .9, z: cz + rr(-half, half), a: Math.PI / 2 });
+    if (rnd() < .45) PROPS.hydrants.push({ x: LINES[bi] + ROADW * .8, z: cz + rr(-half, half) });
+    if (rnd() < .28) PROPS.bowls.push({ x: LINES[bi] + ROADW * .85, z: cz + rr(-half, half) });
+    if (rnd() < .5) PROPS.trees.push({ x: LINES[bi] + ROADW * .95, z: cz + rr(-half, half), s: rr(.8, 1.15) });
+  }
+}
+
+/* merge and add */
+const cityGroup = new THREE.Group();
+scene.add(cityGroup);
+for (const b of buildingBuckets) {
+  if (!b.geos.length) continue;
+  const merged = mergeGeometries(b.geos, false);
+  const mat = new THREE.MeshStandardMaterial({
+    color: b.color, map: facadeTex, emissiveMap: windowTex,
+    emissive: 0xffb460, emissiveIntensity: 0, roughness: 0.88, metalness: 0.02,
+  });
+  const m = new THREE.Mesh(merged, mat);
+  m.castShadow = true; m.receiveShadow = true;
+  cityGroup.add(m);
+  b.mat = mat;
+  b.geos.length = 0;
+}
+{
+  const m = new THREE.Mesh(mergeGeometries(roofGeos, false),
+    new THREE.MeshStandardMaterial({ color: 0x6b6259, roughness: .95 }));
+  m.castShadow = true; m.receiveShadow = true;
+  cityGroup.add(m);
+  roofGeos.length = 0;
+}
+if (pitchGeos.length) {
+  const m = new THREE.Mesh(mergeGeometries(pitchGeos, false),
+    new THREE.MeshStandardMaterial({ color: 0x8c5a45, roughness: .92 }));
+  m.castShadow = true; m.receiveShadow = true;
+  cityGroup.add(m);
+  pitchGeos.length = 0;
+}
+
+/* ---------- props, also merged ---------- */
+function mergeProps(list, build, mat, cast = true) {
+  const geos = [];
+  for (const p of list) { const g = build(p); if (g) geos.push(g); }
+  if (!geos.length) return null;
+  const m = new THREE.Mesh(mergeGeometries(geos, false), mat);
+  m.castShadow = cast; m.receiveShadow = true;
+  cityGroup.add(m);
+  return m;
+}
+const woodMat  = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: .9 });
+const ironMat  = new THREE.MeshStandardMaterial({ color: 0x3b3a38, roughness: .6, metalness: .5 });
+const leafMat  = new THREE.MeshStandardMaterial({ color: 0x4f7a44, roughness: .95 });
+const barkMat  = new THREE.MeshStandardMaterial({ color: 0x584434, roughness: 1 });
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9c968a, roughness: .95 });
+
+mergeProps(PROPS.benches, p => {
+  const y = heightAt(p.x, p.z);
+  const parts = [];
+  const seat = new THREE.BoxGeometry(3.0, 0.16, 0.72); seat.translate(0, 0.62, 0);
+  const back = new THREE.BoxGeometry(3.0, 0.62, 0.14); back.translate(0, 1.02, -0.3);
+  parts.push(seat, back);
+  for (const dx of [-1.25, 1.25]) { const l = new THREE.BoxGeometry(0.16, 0.62, 0.6); l.translate(dx, 0.31, 0); parts.push(l); }
+  const g = mergeGeometries(parts, false);
+  g.rotateY(p.a); g.translate(p.x, y, p.z);
+  return g;
+}, woodMat);
+
+mergeProps(PROPS.lamps, p => {
+  const y = heightAt(p.x, p.z);
+  const post = new THREE.CylinderGeometry(0.10, 0.16, 5.4, 7); post.translate(0, 2.7, 0);
+  const arm = new THREE.BoxGeometry(0.12, 0.12, 0.9); arm.translate(0, 5.3, 0.42);
+  const g = mergeGeometries([post, arm], false);
+  g.translate(p.x, y, p.z);
+  return g;
+}, ironMat);
+
+const lampGlowMat = new THREE.MeshStandardMaterial({ color: 0x2b2823, emissive: 0xffb763, emissiveIntensity: 0, roughness: .5 });
+mergeProps(PROPS.lamps, p => {
+  const y = heightAt(p.x, p.z);
+  const g = new THREE.SphereGeometry(0.30, 8, 6);
+  g.translate(p.x, y + 5.18, p.z + 0.84);
+  return g;
+}, lampGlowMat, false);
+
+mergeProps(PROPS.hydrants, p => {
+  const y = heightAt(p.x, p.z);
+  const b = new THREE.CylinderGeometry(0.22, 0.26, 0.85, 8); b.translate(0, 0.42, 0);
+  const c = new THREE.SphereGeometry(0.23, 8, 6); c.translate(0, 0.88, 0);
+  const g = mergeGeometries([b, c], false);
+  g.translate(p.x, y, p.z);
+  return g;
+}, new THREE.MeshStandardMaterial({ color: 0x9c5a48, roughness: .8 }));
+
+mergeProps(PROPS.bowls, p => {
+  const y = heightAt(p.x, p.z);
+  const g = new THREE.CylinderGeometry(0.34, 0.28, 0.20, 10);
+  g.translate(p.x, y + 0.10, p.z);
+  return g;
+}, stoneMat);
+const bowlWaterMat = new THREE.MeshStandardMaterial({ color: 0x76a8b8, roughness: .1, metalness: .2 });
+mergeProps(PROPS.bowls, p => {
+  const y = heightAt(p.x, p.z);
+  const g = new THREE.CylinderGeometry(0.30, 0.30, 0.02, 10);
+  g.translate(p.x, y + 0.19, p.z);
+  return g;
+}, bowlWaterMat, false);
+
+/* trees — trunks and canopies (canopy colour follows the season) */
+mergeProps(PROPS.trees, p => {
+  const y = heightAt(p.x, p.z);
+  const g = new THREE.CylinderGeometry(0.16 * p.s, 0.30 * p.s, 3.4 * p.s, 6);
+  g.translate(p.x, y + 1.7 * p.s, p.z);
+  return g;
+}, barkMat);
+const canopy = mergeProps(PROPS.trees, p => {
+  const y = heightAt(p.x, p.z);
+  const parts = [];
+  for (let i = 0; i < 3; i++) {
+    const b = new THREE.IcosahedronGeometry(rr(1.3, 2.1) * p.s, 1);
+    b.translate(rr(-0.9, 0.9) * p.s, (3.6 + rr(-0.4, 0.9)) * p.s, rr(-0.9, 0.9) * p.s);
+    parts.push(b);
+  }
+  const g = mergeGeometries(parts, false);
+  g.translate(p.x, y, p.z);
+  return g;
+}, leafMat);
+
+/* tree + prop colliders */
+for (const t of PROPS.trees) RECTS.push({ x: t.x, z: t.z, hw: 0.5, hd: 0.5 });
+for (const b of PROPS.benches) RECTS.push({ x: b.x, z: b.z, hw: 1.1, hd: 0.8 });
+
+/* ---------- harbour: quay wall, piers, boats, gulls ---------- */
+{
+  const quay = new THREE.Mesh(new THREE.BoxGeometry(WORLD, 8, 3), new THREE.MeshStandardMaterial({ color: 0x8a8578, roughness: .95 }));
+  quay.position.set(0, heightAt(0, WATER_Z - 4) - 2.2, WATER_Z - 2);
+  quay.receiveShadow = true; quay.castShadow = true;
+  scene.add(quay);
+  RECTS.push({ x: 0, z: WATER_Z - 2, hw: WORLD / 2, hd: 1.7 });
+
+  // railing posts
+  const rail = [];
+  for (let x = -HALF; x < HALF; x += 4) {
+    const g = new THREE.CylinderGeometry(0.06, 0.06, 1.1, 5);
+    g.translate(x, heightAt(x, WATER_Z - 5) + 0.55, WATER_Z - 4.2);
+    rail.push(g);
+  }
+  const bar = new THREE.BoxGeometry(WORLD, 0.08, 0.08);
+  bar.translate(0, heightAt(0, WATER_Z - 5) + 1.05, WATER_Z - 4.2);
+  rail.push(bar);
+  const rm = new THREE.Mesh(mergeGeometries(rail, false), ironMat);
+  rm.castShadow = true; scene.add(rm);
+
+  // piers + boats
+  const boatGeos = [];
+  for (let i = 0; i < 5; i++) {
+    const px = -160 + i * 78 + rr(-10, 10);
+    const deck = new THREE.BoxGeometry(7, 0.5, 40);
+    deck.translate(px, -0.6, WATER_Z + 20);
+    boatGeos.push(deck);
+    for (let k = 0; k < 3; k++) {
+      const hull = new THREE.BoxGeometry(3.4, 1.8, 8.5);
+      hull.translate(px + (k % 2 ? 6 : -6), -1.1, WATER_Z + 6 + k * 12);
+      boatGeos.push(hull);
+      const mast = new THREE.CylinderGeometry(0.09, 0.09, rr(6, 11), 5);
+      mast.translate(px + (k % 2 ? 6 : -6), 3.5, WATER_Z + 6 + k * 12);
+      boatGeos.push(mast);
+    }
+  }
+  const bm = new THREE.Mesh(mergeGeometries(boatGeos, false), new THREE.MeshStandardMaterial({ color: 0xa8a294, roughness: .85 }));
+  bm.castShadow = true; scene.add(bm);
+
+  // harbour benches face the water — the emotional big-sky seats
+  for (let i = 0; i < 9; i++) {
+    const x = -180 + i * 45 + rr(-8, 8);
+    PROPS.viewpoints.push({ x, z: WATER_Z - 7.5, name: "the harbour rail" });
+  }
+}
+
+/* ============================================================
+   7 · collision — spatial hash over the rects
+============================================================ */
+const CELL = 28;
+const hash = new Map();
+const key = (i, j) => i * 10007 + j;
+for (const r of RECTS) {
+  const i0 = Math.floor((r.x - r.hw) / CELL), i1 = Math.floor((r.x + r.hw) / CELL);
+  const j0 = Math.floor((r.z - r.hd) / CELL), j1 = Math.floor((r.z + r.hd) / CELL);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    const k = key(i, j);
+    if (!hash.has(k)) hash.set(k, []);
+    hash.get(k).push(r);
+  }
+}
+function resolve(p, radius) {
+  const i = Math.floor(p.x / CELL), j = Math.floor(p.z / CELL);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const list = hash.get(key(i + a, j + b));
+    if (!list) continue;
+    for (const r of list) {
+      const dx = p.x - r.x, dz = p.z - r.z;
+      const ox = r.hw + radius - Math.abs(dx);
+      const oz = r.hd + radius - Math.abs(dz);
+      if (ox > 0 && oz > 0) {
+        if (ox < oz) p.x = r.x + Math.sign(dx || 1) * (r.hw + radius);
+        else p.z = r.z + Math.sign(dz || 1) * (r.hd + radius);
+      }
+    }
+  }
+  // don't walk into the sea
+  if (p.z > WATER_Z - 4.6) p.z = WATER_Z - 4.6;
+  p.x = clamp(p.x, -HALF + 6, HALF - 6);
+  p.z = clamp(p.z, -HALF + 6, HALF - 6);
+}
+
+/* ============================================================
+   8 · bodies — people and dogs
+============================================================ */
+const skinTones = [0xf0c9a4, 0xd9a377, 0xb07a4e, 0x8a5a33, 0x6b4327, 0xf5d9bd];
+function person(shirtC, pantC, skinC, hairC) {
+  const g = new THREE.Group();
+  const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: .92 });
+  const shirt = M(shirtC), pant = M(pantC), skin = M(skinC), hair = M(hairC);
+  const mk = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  const legL = mk(new THREE.CapsuleGeometry(0.115, 0.52, 3, 7), pant, -0.13, 0.5, 0);
+  const legR = mk(new THREE.CapsuleGeometry(0.115, 0.52, 3, 7), pant, 0.13, 0.5, 0);
+  legL.geometry.translate(0, -0.26, 0); legR.geometry.translate(0, -0.26, 0);
+  legL.position.y = 0.76; legR.position.y = 0.76;
+  const torso = mk(new THREE.CapsuleGeometry(0.20, 0.44, 3, 8), shirt, 0, 1.12, 0);
+  torso.scale.set(1.25, 1, 0.82);
+  const armL = mk(new THREE.CapsuleGeometry(0.075, 0.46, 3, 6), shirt, -0.31, 1.22, 0);
+  const armR = mk(new THREE.CapsuleGeometry(0.075, 0.46, 3, 6), shirt, 0.31, 1.22, 0);
+  armL.geometry.translate(0, -0.23, 0); armR.geometry.translate(0, -0.23, 0);
+  armL.position.y = 1.42; armR.position.y = 1.42;
+  const head = mk(new THREE.SphereGeometry(0.155, 14, 12), skin, 0, 1.60, 0);
+  head.scale.set(1, 1.12, 1);
+  const cap = mk(new THREE.SphereGeometry(0.163, 14, 10, 0, 6.3, 0, 1.5), hair, 0, 1.62, 0);
+  cap.scale.set(1, 1.05, 1);
+  g.userData = { legL, legR, armL, armR, head, phase: rr(0, 6.28) };
+  return g;
+}
+function dogBody(coat, accent, size) {
+  const g = new THREE.Group();
+  const C = new THREE.MeshStandardMaterial({ color: coat, roughness: .95 });
+  const A = new THREE.MeshStandardMaterial({ color: accent, roughness: .95 });
+  const mk = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  const body = mk(new THREE.CapsuleGeometry(0.19, 0.44, 4, 9), C, 0, 0.44, 0);
+  body.rotation.x = Math.PI / 2; body.scale.set(1, 1, 1.05);
+  const chest = mk(new THREE.SphereGeometry(0.20, 10, 8), C, 0, 0.44, 0.25);
+  const neck = mk(new THREE.CapsuleGeometry(0.10, 0.16, 3, 7), C, 0, 0.56, 0.34);
+  neck.rotation.x = 0.7;
+  const head = mk(new THREE.SphereGeometry(0.155, 12, 10), C, 0, 0.70, 0.46);
+  head.scale.set(0.95, 0.95, 1.1);
+  const snout = mk(new THREE.CapsuleGeometry(0.065, 0.11, 3, 7), A, 0, 0.665, 0.63);
+  snout.rotation.x = Math.PI / 2;
+  const nose = mk(new THREE.SphereGeometry(0.037, 8, 6), new THREE.MeshStandardMaterial({ color: 0x241d1a, roughness: .5 }), 0, 0.665, 0.71);
+  const earL = mk(new THREE.CapsuleGeometry(0.038, 0.11, 3, 6), A, -0.10, 0.78, 0.42);
+  const earR = mk(new THREE.CapsuleGeometry(0.038, 0.11, 3, 6), A, 0.10, 0.78, 0.42);
+  earL.rotation.z = 0.35; earR.rotation.z = -0.35;
+  const tail = mk(new THREE.CapsuleGeometry(0.035, 0.24, 3, 6), C, 0, 0.52, -0.34);
+  tail.geometry.translate(0, 0.12, 0); tail.rotation.x = -0.9;
+  const legs = [];
+  for (const [x, z] of [[-0.12, 0.20], [0.12, 0.20], [-0.12, -0.19], [0.12, -0.19]]) {
+    const l = mk(new THREE.CapsuleGeometry(0.045, 0.30, 3, 6), A, x, 0.30, z);
+    l.geometry.translate(0, -0.15, 0); l.position.y = 0.44;
+    legs.push(l);
+  }
+  const collar = mk(new THREE.TorusGeometry(0.115, 0.022, 6, 12), new THREE.MeshStandardMaterial({ color: 0xa8493c, roughness: .7 }), 0, 0.60, 0.36);
+  collar.rotation.x = 0.7;
+  g.scale.setScalar(size);
+  g.userData = { legs, tail, head, ears: [earL, earR], phase: rr(0, 6.28) };
+  return g;
+}
+
+/* ============================================================
+   9 · the player
+============================================================ */
+const player = {
+  pos: V3(-14, 0, -20), yaw: 0, vel: V3(), speed: 0,
+  g: person(0x4a6070, 0x39424c, skinTones[1], 0x33281f),
+  bob: 0, hand: V3(),
+};
+player.g.castShadow = true;
+scene.add(player.g);
+
+const cam = { yaw: 0.4, pitch: 0.20, dist: 7.4, tYaw: 0.4, tPitch: 0.20, tDist: 7.4, shake: 0 };
+
+const keys = {};
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (keys[k]) { if (k === " ") e.preventDefault(); return; }
+  keys[k] = true;
+  if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
+  onKey(k);
+});
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+
+/* camera drag */
+let drag = null;
+canvas.addEventListener("pointerdown", e => {
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  canvas.classList.add("dragging");
+  canvas.setPointerCapture(e.pointerId);
+  audio.wake();
+});
+addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  cam.tYaw -= (e.clientX - drag.x) * 0.0055;
+  cam.tPitch = clamp(cam.tPitch + (e.clientY - drag.y) * 0.0035, -0.15, 0.95);
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+addEventListener("pointerup", e => { if (drag && e.pointerId === drag.id) { drag = null; canvas.classList.remove("dragging"); } });
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (photo.on) photo.fov = clamp(photo.fov + Math.sign(e.deltaY) * 3, 20, 78);
+  else cam.tDist = clamp(cam.tDist + Math.sign(e.deltaY) * 0.9, 3.2, 15);
+}, { passive: false });
+
+/* touch stick */
+let stick = null;
+$("touch").addEventListener("pointerdown", e => { stick = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: 0, y: 0 }; });
+addEventListener("pointermove", e => {
+  if (stick && e.pointerId === stick.id) {
+    stick.x = clamp((e.clientX - stick.sx) / 55, -1, 1);
+    stick.y = clamp((e.clientY - stick.sy) / 55, -1, 1);
+  }
+});
+addEventListener("pointerup", e => { if (stick && e.pointerId === stick.id) stick = null; });
+if ("ontouchstart" in window) $("touch").style.display = "block";
+
+/* ============================================================
+   10 · the dogs — personality first
+============================================================ */
+const ARCHETYPES = {
+  rescue: {
+    label: "anxious rescue", size: 0.98, pace: 1.55, pull: 0.85, curiosity: 0.55,
+    anxiety: 1.0, stamina: 0.75, sniff: 1.0, leash: 3.4,
+    note: "won't pass a loud street without a moment. Give her the moment.",
+  },
+  old: {
+    label: "old boy", size: 1.06, pace: 1.05, pull: 0.35, curiosity: 0.7,
+    anxiety: 0.25, stamina: 0.35, sniff: 1.5, leash: 3.0,
+    note: "he has favourite benches. He will tell you which.",
+  },
+  puppy: {
+    label: "puppy", size: 0.72, pace: 1.9, pull: 1.1, curiosity: 1.6,
+    anxiety: 0.4, stamina: 0.55, sniff: 1.2, leash: 3.8,
+    note: "everything is the best thing that has ever happened.",
+  },
+  escape: {
+    label: "escape artist", size: 1.12, pace: 2.05, pull: 1.7, curiosity: 1.2,
+    anxiety: 0.3, stamina: 1.0, sniff: 0.8, leash: 4.2,
+    note: "tests the leash. Tests you. Respects a steady hand.",
+  },
+  regular: {
+    label: "the regular", size: 1.0, pace: 1.5, pull: 0.6, curiosity: 0.9,
+    anxiety: 0.2, stamina: 0.9, sniff: 1.0, leash: 3.5,
+    note: "easy company. The walk you take when you need one.",
+  },
+  stray: {
+    label: "nobody's dog", size: 0.94, pace: 1.6, pull: 0, curiosity: 1.2,
+    anxiety: 1.4, stamina: 1.0, sniff: 1.3, leash: 0,
+    note: "not a client. Not yet anything.",
+  },
+};
+
+const CLIENTS = [
+  { id: "vera", name: "Vera", district: "hillside", coat: 0xb9b3a8, accent: 0x8e877c, dog: "Otto", type: "old",
+    door: null,
+    greet: ["Otto heard your step before I did. He always does.",
+            "Take the long way if the light's good — he doesn't mind, and neither do I."],
+    warm: ["He came back slower than he left. That's how I know it was a good one.",
+           "You let him stop. Most people don't."],
+    cool: ["Thank you. He's tired — the good kind, I hope."] },
+  { id: "sam", name: "Sam", district: "apartments", coat: 0x3f3a36, accent: 0x2a2724, dog: "Pip", type: "puppy",
+    door: null,
+    greet: ["Pip! PIP. Sorry — she's been at the window since eleven.",
+            "She has no brakes and no regrets. Good luck out there."],
+    warm: ["She's actually TIRED. I could kiss you.", "You wore her out. You beautiful person."],
+    cool: ["Thanks. She'll be up again in an hour, but thanks."] },
+  { id: "nadia", name: "Nadia", district: "oldtown", coat: 0xc9a06a, accent: 0x9a7346, dog: "Juno", type: "rescue",
+    door: null,
+    greet: ["She's under the table. Give her a second — she'll come to you.",
+            "The street with the barking dog… if she stops, just wait with her. Please don't pull."],
+    warm: ["She walked in with her tail up. Do you know how long it's been?",
+           "She trusts you. I'm not sure she trusts me yet."],
+    cool: ["She's okay? Good. Some days are just like that for her."] },
+  { id: "theo", name: "Theo", district: "harbor", coat: 0x8a7a68, accent: 0x5f5347, dog: "Marlow", type: "escape",
+    door: null,
+    greet: ["He's already at the door. He knows the sound of the leash.",
+            "Hold him firm on the quay — he thinks the gulls are a personal insult."],
+    warm: ["No gulls harmed. Impressive.", "You've got a good hand with him. He listens to you."],
+    cool: ["All limbs accounted for. That's a win with Marlow."] },
+  { id: "grace", name: "Grace", district: "market", coat: 0xd8c9ae, accent: 0xa8967a, dog: "Biscuit", type: "regular",
+    door: null,
+    greet: ["Biscuit, look who it is.", "Nowhere in particular. Just… out. She likes the market smells."],
+    warm: ["She's got that pleased look. You two get on.", "Same time tomorrow? She'd like that."],
+    cool: ["Thank you, love. Mind how you go."] },
+  { id: "ivan", name: "Ivan", district: "riverside", coat: 0x6b6560, accent: 0x484440, dog: "Sable", type: "regular",
+    door: null,
+    greet: ["Quiet one today. She likes it down by the water.",
+            "No rush. I'm not going anywhere."],
+    warm: ["You took her the long way round. She'll sleep well.", "She likes you. She doesn't like many."],
+    cool: ["Good. Thank you."] },
+];
+
+/* attach each client to a real door in their district */
+for (const c of CLIENTS) {
+  const cands = DOORS.filter(d => d.district === c.district);
+  const d = cands.length ? cands[Math.floor(rnd() * cands.length)] : DOORS[Math.floor(rnd() * DOORS.length)];
+  c.door = { x: d.x, z: d.z };
+  // a doorstep lamp so you can find it without an icon
+  const y = heightAt(d.x, d.z);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.2, 6), ironMat);
+  post.position.set(d.x, y + 1.1, d.z);
+  post.castShadow = true;
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 0x3a3229, emissive: 0xffc27a, emissiveIntensity: 0.6, roughness: .4 }));
+  bulb.position.set(d.x, y + 2.3, d.z);
+  scene.add(post, bulb);
+  c.bulb = bulb;
+}
+
+/* ============================================================
+   11 · leash + dog simulation
+============================================================ */
+const walk = {
+  client: null, dog: null, active: false,
+  dist: 0, sniffs: 0, drinks: 0, rests: 0, greets: 0, photos: 0, t: 0,
+  districts: new Set(),
+};
+
+function makeDog(client) {
+  const a = ARCHETYPES[client.type];
+  const g = dogBody(client.coat, client.accent, a.size);
+  scene.add(g);
+  return {
+    name: client.dog, arch: a, g,
+    pos: V3(client.door.x + rr(-1, 1), 0, client.door.z + rr(-1, 1)),
+    vel: V3(), yaw: 0, gait: 0, wag: rr(0, 6),
+    state: "heel", stateT: 0, target: null,
+    energy: 1, water: 1, calm: 1 - (a.anxiety * 0.10),
+    tension: 0, hold: 0,
+  };
+}
+
+/* points of interest the dog's nose finds on its own.
+   dense enough that there is always something worth stopping for. */
+const SMELLS = [];
+for (let i = 0; i < 2600; i++) {
+  const x = rr(-HALF + 20, HALF - 20), z = rr(-HALF + 20, WATER_Z - 10);
+  SMELLS.push({ x, z, y: 0 });
+}
+// the good stuff clusters along the kerb, where dogs actually read the news
+for (const L of LINES) {
+  for (let v = -HALF; v < HALF; v += rr(5, 13)) {
+    if (v > WATER_Z - 12) continue;
+    SMELLS.push({ x: L + (rnd() < .5 ? -1 : 1) * rr(6, 8), z: v });
+    SMELLS.push({ x: v, z: L + (rnd() < .5 ? -1 : 1) * rr(6, 8) });
+  }
+}
+for (const h of PROPS.hydrants) SMELLS.push({ x: h.x, z: h.z, strong: true });
+for (const t of PROPS.trees) if (rnd() < .3) SMELLS.push({ x: t.x + 0.9, z: t.z, strong: true });
+
+/* loud places that worry an anxious dog: main road intersections */
+const TRIGGERS = [];
+for (const a of LINES) for (const b of LINES) {
+  if (Math.abs(a % (BLOCK * 3)) < 1 && Math.abs(b % (BLOCK * 3)) < 1 && b < WATER_Z - 20)
+    TRIGGERS.push({ x: a, z: b, r: 17 });
+}
+TRIGGERS.push({ x: -18 + 40, z: -46 + 30, r: 15, barky: true });   // the barking house
+
+function nearest(list, x, z, max) {
+  let best = null, bd = max * max;
+  for (const p of list) {
+    const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+
+const holdKey = () => !!keys[" "];
+
+function updateDog(d, dt) {
+  const a = d.arch;
+  d.stateT -= dt;
+  const px = player.pos.x, pz = player.pos.z;
+  const toP = Math.hypot(px - d.pos.x, pz - d.pos.z);
+
+  /* --- needs drift --- */
+  const hot = wx.id === "clear" && time.h > 10 && time.h < 17 ? 1.7 : 1;
+  const moving = d.vel.length() > 0.4;
+  // tuned so a long walk needs a bowl once or twice, never a countdown:
+  // ~3 min of brisk walking on a hot day, much longer when it's mild
+  d.water = clamp(d.water - dt * 0.0022 * hot * (moving ? 1.4 : 0.6), 0, 1);
+  d.energy = clamp(d.energy - dt * 0.0028 / a.stamina * (moving ? 1.3 : 0.15), 0, 1);
+
+  // triggers rattle an anxious dog
+  const trig = nearest(TRIGGERS, d.pos.x, d.pos.z, 22);
+  let scared = 0;
+  if (trig) {
+    const dd = Math.hypot(trig.x - d.pos.x, trig.z - d.pos.z);
+    scared = clamp(1 - dd / trig.r, 0, 1) * a.anxiety;
+  }
+  const reassuring = holdKey() && toP < 2.0;
+  d.calm = clamp(d.calm + dt * (reassuring ? 0.30 : 0.055) - dt * scared * 0.34, 0, 1);
+  // pulling on the lead while it's already taut costs calm
+  if (d.tension > 0.75) d.calm = clamp(d.calm - dt * 0.11, 0, 1);
+
+  /* --- choose a state --- */
+  if (d.stateT <= 0) {
+    const roll = rnd();
+    if (scared > 0.45 && d.calm < 0.6) {
+      d.state = "freeze"; d.stateT = rr(2, 4); d.target = null;
+      if (!d._saidFreeze) { d._saidFreeze = 1; whisper(`${d.name} plants their feet. Wait with them — don't pull.`); }
+    } else if (d.energy < 0.22) {
+      d.state = "flag"; d.stateT = rr(3, 6);
+      whisperOnce("tired", `${d.name} is flagging. A bench would be kind.`);
+    } else if (roll < 0.30 * a.sniff) {
+      // something right here is worth reading. If nothing's catalogued
+      // nearby, the pavement itself will do — dogs are not fussy.
+      const s = nearest(SMELLS, d.pos.x, d.pos.z, a.leash * 1.9)
+             || { x: d.pos.x + rr(-1, 1), z: d.pos.z + rr(-1, 1) };
+      d.state = "sniff"; d.target = s; d.stateT = rr(1.6, 4.2) * a.sniff;
+    } else if (roll < 0.30 * a.sniff + 0.24 * a.curiosity) {
+      // something over there is worth reaching — far enough that the lead
+      // actually comes tight, and biased to whatever lies ahead of us
+      let best = null, bs = -Infinity;
+      const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+      for (const s of SMELLS) {
+        const sx = s.x - px, sz = s.z - pz;
+        const dp = Math.hypot(sx, sz);
+        if (dp < a.leash * 1.15 || dp > 26) continue;
+        const ahead = (sx * fx + sz * fz) / dp;          // -1 behind … 1 in front
+        const score = dp * 0.06 + ahead * 1.2 + (s.strong ? 1.4 : 0);
+        if (score > bs) { bs = score; best = s; }
+      }
+      if (best) { d.state = "pull"; d.target = best; d.stateT = rr(1.8, 4.0); }
+      else { d.state = "heel"; d.stateT = rr(1.2, 2.6); }
+    } else {
+      d.state = "heel"; d.stateT = rr(1.4, 3.4);
+    }
+  }
+  if (d.state !== "freeze") d._saidFreeze = 0;
+
+  /* --- desired point --- */
+  let desired = null, speed = a.pace;
+  const heelAng = player.yaw + 2.4;
+  const heelPt = V3(px + Math.sin(heelAng) * 1.5, 0, pz + Math.cos(heelAng) * 1.5);
+  switch (d.state) {
+    case "heel":   desired = heelPt; speed = a.pace * clamp(player.speed / 2.2, 0.25, 1.35); break;
+    case "sniff":  desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = 0.55; break;
+    case "pull":   desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = a.pace * 1.25 * a.pull; break;
+    case "freeze": desired = V3(d.pos.x, 0, d.pos.z); speed = 0; break;
+    case "flag":   desired = heelPt; speed = a.pace * 0.55; break;
+    case "drink":  desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = 0.9; break;
+    case "greet":  desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = a.pace * 1.1; break;
+    case "rest":   desired = V3(d.pos.x, 0, d.pos.z); speed = 0; break;
+  }
+
+  /* --- steering --- */
+  const dx = desired.x - d.pos.x, dz = desired.z - d.pos.z;
+  const dl = Math.hypot(dx, dz) || 1;
+  const arrive = clamp(dl / 1.5, 0, 1);
+  const want = V3(dx / dl * speed * arrive, 0, dz / dl * speed * arrive);
+  // holding the leash steady slows the dog and calms the pulling
+  const heldBack = holdKey() ? 0.42 : 1;
+  d.vel.x = damp(d.vel.x, want.x * heldBack, 5, dt);
+  d.vel.z = damp(d.vel.z, want.z * heldBack, 5, dt);
+  d.pos.x += d.vel.x * dt;
+  d.pos.z += d.vel.z * dt;
+  resolve(d.pos, 0.35);
+
+  /* --- THE LEASH ---
+     Tension is read from what the dog *wants*, not from the leftover
+     overshoot after the constraint. The constraint corrects the position
+     every frame, so the residual is always ~0 — measuring that gave a
+     dead rope. Measuring demand gives you a rope you can feel.          */
+  player.hand.set(px, 0, pz);
+  const L = a.leash;
+  const lx = d.pos.x - px, lz = d.pos.z - pz;
+  const ld = Math.hypot(lx, lz) || 0.0001;
+  const ux = lx / ld, uz = lz / ld;
+
+  // how hard is the dog driving outward along the rope this instant?
+  const outward = d.vel.x * ux + d.vel.z * uz;
+  const strain = clamp((ld - L * 0.72) / (L * 0.28), 0, 1);
+  const demand = clamp(strain * (0.45 + clamp(outward / (a.pace * 1.4), 0, 1) * 0.85), 0, 1);
+  d.tension = damp(d.tension, demand, 6, dt);
+
+  if (ld > L) {
+    const over = ld - L;
+    // how much the dog gives, versus how much you get towed
+    const grip = holdKey() ? 0.88 : 0.52;
+    d.pos.x -= ux * over * grip;
+    d.pos.z -= uz * over * grip;
+    const pullOnYou = over * (1 - grip) * (0.6 + a.pull);
+    player.pos.x += ux * pullOnYou;
+    player.pos.z += uz * pullOnYou;
+    resolve(player.pos, 0.38);
+    // a rope that has run out is a rope at full tension
+    d.tension = Math.max(d.tension, clamp(0.55 + outward * 0.35, 0, 1));
+    if (holdKey()) d.vel.multiplyScalar(0.7);
+  }
+  if (holdKey()) d.hold += dt; else d.hold = 0;
+
+  /* --- credit for attention --- */
+  if (d.state === "sniff" && d.vel.length() < 0.25 && player.speed < 0.5) {
+    d._sniffT = (d._sniffT || 0) + dt;
+    if (d._sniffT > 1.6) { d._sniffT = 0; walk.sniffs++; rep.add(0.12); }
+  } else d._sniffT = 0;
+
+  /* --- facing and gait --- */
+  const sp = d.vel.length();
+  if (sp > 0.15) d.yaw = damp(d.yaw, Math.atan2(d.vel.x, d.vel.z), 9, dt);
+  d.gait += dt * (2.2 + sp * 3.4);
+  d.wag += dt * (3 + d.calm * 7 + (d.state === "greet" ? 9 : 0));
+
+  const y = heightAt(d.pos.x, d.pos.z);
+  d.g.position.set(d.pos.x, y, d.pos.z);
+  d.g.rotation.y = d.yaw;
+  const u = d.g.userData;
+  const s = Math.sin(d.gait) * clamp(sp * 0.5, 0.05, 0.55);
+  u.legs.forEach((l, i) => l.rotation.x = (i % 2 ? s : -s) * (i < 2 ? 1 : -1));
+  u.tail.rotation.z = Math.sin(d.wag) * (0.15 + d.calm * 0.45);
+  u.tail.rotation.x = -0.9 + (1 - d.calm) * 0.9;                 // tail drops when uneasy
+  u.head.position.y = 0.70 - (d.state === "sniff" ? 0.19 : 0) - (1 - d.calm) * 0.05;
+  u.head.rotation.x = d.state === "sniff" ? 0.55 : 0;
+  u.ears.forEach((e, i) => e.rotation.x = (1 - d.calm) * -0.5);
+}
+
+/* ============================================================
+   12 · residents — the city keeps its own routine
+============================================================ */
+const peds = [];
+const PED_SHIRTS = [0x6a7f8c, 0x8a6f5e, 0x5f6b52, 0x7d5f6b, 0x4f5b63, 0x93826c, 0x6b6f80];
+for (let i = 0; i < 46; i++) {
+  const g = person(pick(PED_SHIRTS), 0x413b36, pick(skinTones), pick([0x2b221c, 0x6b5644, 0xcfc3ae, 0x3a3a3a]));
+  const li = Math.floor(rnd() * (LINES.length - 1)), lj = Math.floor(rnd() * (LINES.length - 1));
+  const p = {
+    g, x: LINES[li] + rr(-3, 3), z: LINES[lj] + rr(-3, 3),
+    tx: 0, tz: 0, yaw: 0, sp: rr(1.1, 1.7), phase: rr(0, 6.3),
+    home: [li, lj], node: [li, lj], out: rnd(),
+  };
+  if (p.z > WATER_Z - 14) p.z = WATER_Z - 20;
+  scene.add(g);
+  peds.push(p);
+  newPedTarget(p);
+}
+function newPedTarget(p) {
+  const li = clamp(p.node[0] + Math.round(rr(-1.6, 1.6)), 0, LINES.length - 1);
+  const lj = clamp(p.node[1] + Math.round(rr(-1.6, 1.6)), 0, LINES.length - 1);
+  p.node = [li, lj];
+  p.tx = LINES[li] + rr(-4, 4);
+  p.tz = Math.min(LINES[lj] + rr(-4, 4), WATER_Z - 12);
+}
+function updatePeds(dt) {
+  // how many people are outside depends on the weather and the hour
+  const hourFactor = smooth(5.5, 8, time.h) * (1 - smooth(21, 23.5, time.h));
+  const outdoors = clamp(hourFactor * wx.out, 0.05, 1);
+  peds.forEach((p, i) => {
+    const visible = p.out < outdoors;
+    p.g.visible = visible;
+    if (!visible) return;
+    const dx = p.tx - p.x, dz = p.tz - p.z;
+    const dl = Math.hypot(dx, dz);
+    if (dl < 2.2) newPedTarget(p);
+    else {
+      const sp = p.sp * (wx.id === "rain" ? 1.55 : 1);
+      p.x += dx / dl * sp * dt; p.z += dz / dl * sp * dt;
+      p.yaw = damp(p.yaw, Math.atan2(dx, dz), 6, dt);
+    }
+    p.phase += dt * p.sp * 3.2;
+    const y = heightAt(p.x, p.z);
+    p.g.position.set(p.x, y, p.z);
+    p.g.rotation.y = p.yaw;
+    animPerson(p.g, p.phase, 1);
+  });
+}
+function animPerson(g, phase, amt) {
+  const u = g.userData, s = Math.sin(phase) * amt;
+  u.legL.rotation.x = s * 0.55; u.legR.rotation.x = -s * 0.55;
+  u.armL.rotation.x = -s * 0.42; u.armR.rotation.x = s * 0.42;
+  g.position.y += Math.abs(Math.sin(phase)) * 0.035 * amt;
+}
+
+/* recurring faces — the ones you come to know */
+const REGULARS = [
+  { id: "barista", name: "the barista", from: 6.5, to: 15, x: -18, z: -70, shirt: 0x8a6f5e,
+    lines: ["Morning. The usual weather, then.", "You're becoming a regular, you know.",
+            "I saved you the window seat. Nobody sits there but you."] },
+  { id: "musician", name: "the street musician", from: 10, to: 20, x: 4, z: -30, shirt: 0x7d5f6b,
+    lines: ["Requests are free. Getting them right costs extra.",
+            "This one's slow. Good for walking.", "I play better when you're passing. Don't tell anyone."] },
+  { id: "jogger", name: "the jogger", from: 6, to: 9.5, x: -70, z: 60, shirt: 0x5f6b52,
+    lines: ["Morning!", "Same loop, same time. See you tomorrow.", "Your dog's faster than me. Everyone's faster than me."] },
+  { id: "kid", name: "the kid from the third floor", from: 15, to: 19, x: 186, z: -60, shirt: 0x93826c,
+    lines: ["Can I walk with you? Just to the corner.", "Mum says I can come as far as the lamp post.",
+            "I'm going to do your job when I'm big."] },
+  { id: "shopkeeper", name: "the shopkeeper", from: 8, to: 18.5, x: 62, z: -20, shirt: 0x6b6f80,
+    lines: ["…", "Hm. You again.", "Cold one today.", "There's water round the back, if the dog wants it."] },
+];
+for (const r of REGULARS) {
+  r.g = person(r.shirt, 0x413b36, pick(skinTones), pick([0x2b221c, 0x6b5644, 0xcfc3ae]));
+  r.g.position.set(r.x, heightAt(r.x, r.z), r.z);
+  r.g.rotation.y = rr(0, 6.28);
+  scene.add(r.g);
+  r.met = 0; r.phase = rr(0, 6);
+}
+function updateRegulars(dt) {
+  for (const r of REGULARS) {
+    const here = time.h >= r.from && time.h <= r.to && (wx.id !== "rain" || rnd() < 0.999);
+    r.g.visible = here;
+    if (!here) continue;
+    r.phase += dt * 0.7;
+    r.g.position.y = heightAt(r.x, r.z) + Math.abs(Math.sin(r.phase)) * 0.02;
+    // wave when you're known and near
+    const d = Math.hypot(r.x - player.pos.x, r.z - player.pos.z);
+    if (d < 12 && rep.value > 25) {
+      r.g.userData.armR.rotation.x = -1.6 + Math.sin(now * 6) * 0.5;
+    } else {
+      r.g.userData.armR.rotation.x = damp(r.g.userData.armR.rotation.x, 0, 4, dt);
+    }
+  }
+}
+
+/* other dogs in the world — the social life our dog notices */
+const strayDogs = [];
+for (let i = 0; i < 7; i++) {
+  const coat = pick([0xb8a68f, 0x6b5a48, 0x3a3530, 0xd8c9ae, 0x8a6a4a]);
+  const g = dogBody(coat, 0x5a4a3c, rr(0.8, 1.1));
+  const inParkSpot = i < 4;
+  const x = inParkSpot ? PARK.x + rr(-50, 50) : rr(-160, 160);
+  const z = inParkSpot ? PARK.z + rr(-50, 50) : rr(-140, 100);
+  g.position.set(x, heightAt(x, z), z);
+  scene.add(g);
+  strayDogs.push({ g, x, z, hx: x, hz: z, tx: x, tz: z, yaw: 0, gait: 0, wag: 0, t: 0 });
+}
+function updateOtherDogs(dt) {
+  for (const o of strayDogs) {
+    o.t -= dt;
+    if (o.t <= 0) { o.tx = o.hx + rr(-16, 16); o.tz = o.hz + rr(-16, 16); o.t = rr(2.5, 6); }
+    const dx = o.tx - o.x, dz = o.tz - o.z, dl = Math.hypot(dx, dz);
+    if (dl > 0.6) {
+      const sp = 1.6;
+      o.x += dx / dl * sp * dt; o.z += dz / dl * sp * dt;
+      o.yaw = damp(o.yaw, Math.atan2(dx, dz), 7, dt);
+      o.gait += dt * 5.5;
+    }
+    o.wag += dt * 7;
+    o.g.position.set(o.x, heightAt(o.x, o.z), o.z);
+    o.g.rotation.y = o.yaw;
+    const u = o.g.userData, s = Math.sin(o.gait) * 0.3;
+    u.legs.forEach((l, i) => l.rotation.x = (i % 2 ? s : -s));
+    u.tail.rotation.z = Math.sin(o.wag) * 0.4;
+  }
+  // greetings
+  const d = walk.dog;
+  if (!d) return;
+  for (const o of strayDogs) {
+    const dd = Math.hypot(o.x - d.pos.x, o.z - d.pos.z);
+    if (dd < 3.2) {
+      if (!o._greeted) {
+        o._greeted = 1; walk.greets++; rep.add(0.4);
+        d.calm = clamp(d.calm + 0.12, 0, 1);
+        whisper(pick([`${d.name} and a stranger, nose to nose. The whole negotiation takes four seconds.`,
+                      `Two tails going. They've decided they're friends.`,
+                      `${d.name} says hello in the only language that matters.`]));
+      }
+      o.wag += dt * 14;
+    } else if (dd > 8) o._greeted = 0;
+  }
+}
+
+/* ============================================================
+   13 · reputation, trust, season — the slow numbers
+============================================================ */
+const save = JSON.parse(localStorage.getItem("longwalk") || "{}");
+const rep = {
+  value: save.rep || 0,
+  trust: save.trust || {},
+  add(n) { this.value = clamp(this.value + n, 0, 100); },
+  tier() {
+    const v = this.value;
+    return v < 8 ? "a stranger with a leash"
+      : v < 22 ? "a face they've seen before"
+      : v < 45 ? "someone they nod to"
+      : v < 70 ? "the dog walker. Theirs."
+      : "part of the street";
+  }
+};
+const SEASONS = [
+  { name: "late summer", leaf: 0x4f7a44, grass: 1.00 },
+  { name: "autumn",      leaf: 0xb07a34, grass: 0.88 },
+  { name: "winter",      leaf: 0x6d6255, grass: 0.72 },
+  { name: "spring",      leaf: 0x6d9c4e, grass: 1.05 },
+];
+const world = { day: save.day || 0, season: save.season || 0 };
+function applySeason() {
+  const s = SEASONS[world.season % 4];
+  leafMat.color.setHex(s.leaf);
+  groundMat.color.setScalar(s.grass);
+}
+applySeason();
+
+const visited = new Set(save.visited || []);
+const photos = save.photos || [];
+function persist() {
+  try {
+    localStorage.setItem("longwalk", JSON.stringify({
+      rep: rep.value, trust: rep.trust, day: world.day, season: world.season,
+      visited: [...visited].slice(-4000), photos: photos.slice(-14),
+    }));
+  } catch (e) { /* album full — the wall only holds so much */ }
+}
+
+/* ============================================================
+   14 · time — the sky you drag
+============================================================ */
+const time = { h: save.hour ?? 7.2, flow: 1 / 110 };   // ~110 real seconds per in-game hour
+function setHour(h, quiet) {
+  const prev = time.h;
+  time.h = ((h % 24) + 24) % 24;
+  if (prev > 20 && time.h < 4) { world.day++; if (world.day % 4 === 0) { world.season++; applySeason(); seasonNote(); } }
+  const hh = Math.floor(time.h), mm = Math.floor((time.h % 1) * 60);
+  $("skyCap").textContent = `${hh}:${mm.toString().padStart(2, "0")}`;
+  const a = (time.h / 24) * Math.PI * 2 - Math.PI;
+  const kx = 37 + Math.sin(a) * 30, ky = 37 - Math.cos(a) * 30;
+  $("skyKnob").setAttribute("cx", kx.toFixed(1));
+  $("skyKnob").setAttribute("cy", ky.toFixed(1));
+  const s = skyAt(time.h);
+  $("skyKnob").setAttribute("fill", "#" + s.sun.getHexString());
+  if (!quiet) audio.onMoodChange();
+}
+function seasonNote() {
+  whisper(`The city turns over into ${SEASONS[world.season % 4].name}.`);
+}
+
+/* dial dragging */
+function makeDialDrag(el, onDelta) {
+  let d = null;
+  el.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    const r = el.getBoundingClientRect();
+    d = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, last: null };
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    $("instrument").classList.add("awake");
+    audio.wake();
+  });
+  el.addEventListener("pointermove", e => {
+    if (!d || e.pointerId !== d.id) return;
+    const ang = Math.atan2(e.clientX - d.cx, -(e.clientY - d.cy));
+    if (d.last !== null) {
+      let delta = ang - d.last;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+      onDelta(delta);
+    }
+    d.last = ang;
+  });
+  const end = e => { if (d && e.pointerId === d.id) { d = null; el.classList.remove("dragging"); setTimeout(() => $("instrument").classList.remove("awake"), 1600); } };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+makeDialDrag($("skyDial"), delta => setHour(time.h + delta / (Math.PI * 2) * 24));
+makeDialDrag($("wxDial"), delta => {
+  wxDialAcc = (wxDialAcc || 0) + delta;
+  const step = Math.PI * 2 / 9;
+  while (Math.abs(wxDialAcc) > step) {
+    setWeather(wx.idx + Math.sign(wxDialAcc));
+    wxDialAcc -= Math.sign(wxDialAcc) * step;
+  }
+});
+let wxDialAcc = 0;
+$("skyArc").setAttribute("d", "M 37 7 A 30 30 0 1 1 36.9 7");
+
+/* ============================================================
+   15 · radio + the city's own sound
+============================================================ */
+const STATIONS = [
+  { name: "City sound", tag: "AMBIENT", music: null },
+  { name: "Harbour Slow", tag: "88.2", scale: [0, 3, 5, 7, 10], root: 55, tempo: 3.4, timbre: "pad", warmth: 1 },
+  { name: "Old Town Kitchen", tag: "94.6", scale: [0, 2, 4, 7, 9], root: 73.4, tempo: 1.5, timbre: "pluck", warmth: 1.2 },
+  { name: "Night Tram", tag: "101.9", scale: [0, 2, 3, 7, 8], root: 49, tempo: 2.4, timbre: "bell", warmth: .7 },
+];
+
+const audio = {
+  ctx: null, ready: false, station: 0, muted: false,
+  init() {
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = this.ctx = new AC();
+    this.master = ctx.createGain(); this.master.gain.value = 0.9; this.master.connect(ctx.destination);
+
+    // a room for the city to echo in
+    const ir = ctx.createBuffer(2, ctx.sampleRate * 2.2, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const dta = ir.getChannelData(ch);
+      for (let i = 0; i < dta.length; i++) dta[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / dta.length, 2.6);
+    }
+    this.verb = ctx.createConvolver(); this.verb.buffer = ir;
+    this.verbGain = ctx.createGain(); this.verbGain.gain.value = 0.42;
+    this.verb.connect(this.verbGain).connect(this.master);
+
+    this.musicGain = ctx.createGain(); this.musicGain.gain.value = 0;
+    this.musicGain.connect(this.master); this.musicGain.connect(this.verb);
+
+    // noise bed: wind + rain
+    const nb = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+    const nd = nb.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; nd[i] = last * 3.2; }
+    const src = ctx.createBufferSource(); src.buffer = nb; src.loop = true; src.start();
+    this.windF = ctx.createBiquadFilter(); this.windF.type = "lowpass"; this.windF.frequency.value = 420;
+    this.windG = ctx.createGain(); this.windG.gain.value = 0.05;
+    src.connect(this.windF).connect(this.windG).connect(this.master);
+
+    const src2 = ctx.createBufferSource(); src2.buffer = nb; src2.loop = true; src2.playbackRate.value = 2.4; src2.start();
+    this.rainF = ctx.createBiquadFilter(); this.rainF.type = "highpass"; this.rainF.frequency.value = 1100;
+    this.rainG = ctx.createGain(); this.rainG.gain.value = 0;
+    src2.connect(this.rainF).connect(this.rainG).connect(this.master);
+
+    this.ready = true;
+    this.nextNote = ctx.currentTime + 0.2;
+    setInterval(() => this.schedule(), 200);
+    setInterval(() => this.ambientEvent(), 3400);
+    this.onMoodChange();
+  },
+  wake() { this.init(); if (this.ctx && this.ctx.state === "suspended") this.ctx.resume(); },
+  setStation(i) {
+    this.wake();
+    this.station = i;
+    $("stName").textContent = STATIONS[i].name;
+    $("stTag").textContent = STATIONS[i].tag;
+    [...$("dialStrip").children].forEach((b, k) => b.classList.toggle("on", k === i));
+    this.onMoodChange();
+    if (i === 0) whisper("Just the city, then.");
+  },
+  onMoodChange() {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const st = STATIONS[this.station];
+    const night = time.h < 6 || time.h > 20.5;
+    const vol = st.music === null ? 0 : (this.muted ? 0 : (night ? 0.10 : 0.15));
+    this.musicGain.gain.setTargetAtTime(vol, t, 1.4);
+    this.windG.gain.setTargetAtTime(0.03 + wx.wind * 0.08, t, 2);
+    this.windF.frequency.setTargetAtTime(300 + wx.wind * 700, t, 2);
+    this.rainG.gain.setTargetAtTime(wx.rain * 0.10, t, 1.6);
+  },
+  schedule() {
+    if (!this.ready || this.station === 0) return;
+    const ctx = this.ctx, st = STATIONS[this.station];
+    const night = time.h < 6 || time.h > 20.5;
+    const golden = (time.h > 6 && time.h < 8.5) || (time.h > 17 && time.h < 19.6);
+    const gap = st.tempo * (night ? 1.7 : 1) * (wx.id === "rain" ? 1.2 : 1);
+    while (this.nextNote < ctx.currentTime + 0.6) {
+      const t = Math.max(this.nextNote, ctx.currentTime + 0.05);
+      const deg = st.scale[Math.floor(Math.random() * st.scale.length)];
+      const oct = Math.random() < 0.35 ? 2 : 1;
+      const f = st.root * Math.pow(2, deg / 12) * oct;
+      this.note(f, t, st, golden);
+      if (Math.random() < 0.4) this.note(f * 1.5, t + gap * 0.33, st, golden);
+      this.nextNote = t + gap * (0.7 + Math.random() * 0.9);
+    }
+  },
+  note(f, t, st, golden) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = (st.timbre === "pad" ? 900 : 2200) * (golden ? 1.3 : 1) * st.warmth;
+    o.type = st.timbre === "bell" ? "sine" : st.timbre === "pluck" ? "triangle" : "sawtooth";
+    o.frequency.value = f;
+    const atk = st.timbre === "pad" ? 1.6 : 0.01;
+    const dur = st.timbre === "pad" ? 5.5 : st.timbre === "bell" ? 3.2 : 1.8;
+    const peak = st.timbre === "pad" ? 0.10 : 0.13;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(this.musicGain);
+    o.start(t); o.stop(t + dur + 0.1);
+  },
+  ambientEvent() {
+    if (!this.ready) return;
+    const p = player.pos;
+    const d = districtAt(p.x, p.z).id;
+    const t = this.ctx.currentTime + Math.random() * 2;
+    if (d === "harbor" && Math.random() < 0.55) this.gull(t);
+    else if (d === "park" && time.h > 5 && time.h < 19 && Math.random() < 0.6) this.bird(t);
+    else if (Math.random() < 0.25) this.tram(t);
+  },
+  gull(t) {
+    const ctx = this.ctx;
+    for (let k = 0; k < 3; k++) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(900 + Math.random() * 200, t + k * 0.22);
+      o.frequency.exponentialRampToValueAtTime(500, t + k * 0.22 + 0.16);
+      g.gain.setValueAtTime(0.05, t + k * 0.22);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + k * 0.22 + 0.28);
+      const lp = ctx.createBiquadFilter(); lp.type = "bandpass"; lp.frequency.value = 1400;
+      o.connect(lp).connect(g).connect(this.verb);
+      o.start(t + k * 0.22); o.stop(t + k * 0.22 + 0.3);
+    }
+  },
+  bird(t) {
+    const ctx = this.ctx;
+    for (let k = 0; k < 4; k++) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      const tt = t + k * 0.09;
+      o.type = "sine";
+      o.frequency.setValueAtTime(2400 + Math.random() * 900, tt);
+      o.frequency.exponentialRampToValueAtTime(3400, tt + 0.06);
+      g.gain.setValueAtTime(0.035, tt); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.09);
+      o.connect(g).connect(this.verb);
+      o.start(tt); o.stop(tt + 0.1);
+    }
+  },
+  tram(t) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 220;
+    o.type = "sawtooth"; o.frequency.setValueAtTime(70, t);
+    o.frequency.linearRampToValueAtTime(95, t + 2.4);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.05, t + 1.0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.4);
+    o.connect(lp).connect(g).connect(this.master);
+    o.start(t); o.stop(t + 3.5);
+  },
+  blip(f, dur = 0.12, type = "sine", v = 0.06) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.verb);
+    o.start(t); o.stop(t + dur);
+  },
+  bark(deep) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    for (let k = 0; k < 2; k++) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass"; lp.frequency.value = deep ? 500 : 900;
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(deep ? 190 : 320, t + k * 0.17);
+      o.frequency.exponentialRampToValueAtTime(deep ? 90 : 160, t + k * 0.17 + 0.12);
+      g.gain.setValueAtTime(0.07, t + k * 0.17);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + k * 0.17 + 0.2);
+      o.connect(lp).connect(g).connect(this.verb);
+      o.start(t + k * 0.17); o.stop(t + k * 0.17 + 0.22);
+    }
+  },
+};
+STATIONS.forEach((s, i) => {
+  const b = document.createElement("button");
+  b.title = s.name;
+  b.addEventListener("click", () => audio.setStation(i));
+  $("dialStrip").appendChild(b);
+});
+$("radioBody").addEventListener("pointerdown", e => e.stopPropagation());
+
+/* ============================================================
+   16 · rain and snow
+============================================================ */
+function precip(count, size, color, opacity) {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    pos[i * 3] = rr(-40, 40); pos[i * 3 + 1] = rr(0, 46); pos[i * 3 + 2] = rr(-40, 40);
+  }
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({ color, size, transparent: true, opacity, depthWrite: false, sizeAttenuation: true });
+  const p = new THREE.Points(g, m);
+  p.frustumCulled = false;
+  scene.add(p);
+  return p;
+}
+/* rain wants to be streaks, not dots — as points it just reads as snow */
+function rainStreaks(count, len) {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 6);
+  for (let i = 0; i < count; i++) {
+    const x = rr(-40, 40), y = rr(0, 46), z = rr(-40, 40);
+    pos[i * 6] = x;     pos[i * 6 + 1] = y;       pos[i * 6 + 2] = z;
+    pos[i * 6 + 3] = x; pos[i * 6 + 4] = y - len; pos[i * 6 + 5] = z;
+  }
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.LineBasicMaterial({ color: 0xbdd0dc, transparent: true, opacity: 0, depthWrite: false });
+  const l = new THREE.LineSegments(g, m);
+  l.frustumCulled = false;
+  scene.add(l);
+  return l;
+}
+const rainP = rainStreaks(2400, 0.9);
+const snowP = precip(1800, 0.30, 0xffffff, 0);
+
+function updatePrecip(dt) {
+  const camp = camera.position;
+
+  // rain: pairs of verts per drop, both moved together
+  rainP.material.opacity = damp(rainP.material.opacity, wx.rain * 0.62, 3, dt);
+  rainP.visible = rainP.material.opacity > 0.01;
+  if (rainP.visible) {
+    const a = rainP.geometry.attributes.position.array;
+    const fall = 42 * dt, gust = Math.sin(now * 0.5) * 2.4 * dt;
+    for (let i = 0; i < a.length; i += 6) {
+      a[i + 1] -= fall; a[i + 4] -= fall;
+      a[i] += gust;     a[i + 3] += gust;
+      if (a[i + 1] < -6) {
+        const x = rr(-40, 40), y = rr(36, 48), z = rr(-40, 40);
+        a[i] = x; a[i + 1] = y; a[i + 2] = z;
+        a[i + 3] = x; a[i + 4] = y - 0.9; a[i + 5] = z;
+      }
+    }
+    rainP.geometry.attributes.position.needsUpdate = true;
+    rainP.position.set(camp.x, 0, camp.z);
+  }
+
+  // snow: drifting points
+  snowP.material.opacity = damp(snowP.material.opacity, wx.snow * 0.85, 3, dt);
+  snowP.visible = snowP.material.opacity > 0.01;
+  if (snowP.visible) {
+    const a = snowP.geometry.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) {
+      a[i + 1] -= 3.2 * dt;
+      a[i] += Math.sin(now * 0.6 + i) * 2.4 * dt;
+      if (a[i + 1] < -6) { a[i + 1] = 42; a[i] = rr(-40, 40); a[i + 2] = rr(-40, 40); }
+    }
+    snowP.geometry.attributes.position.needsUpdate = true;
+    snowP.position.set(camp.x, 0, camp.z);
+  }
+}
+
+/* ============================================================
+   17 · the leash, drawn
+============================================================ */
+const leashSegs = [];
+const leashMat = new THREE.MeshStandardMaterial({ color: 0xb2543f, roughness: .8 });
+for (let i = 0; i < 14; i++) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 5), leashMat);
+  m.visible = false; m.castShadow = false;
+  scene.add(m);
+  leashSegs.push(m);
+}
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _m = new THREE.Vector3(), _dir = new THREE.Vector3();
+const UP = V3(0, 1, 0);
+function drawLeash(d) {
+  if (!d) { leashSegs.forEach(s => s.visible = false); return; }
+  const hy = heightAt(player.pos.x, player.pos.z) + 1.05;
+  const from = V3(player.pos.x + Math.sin(player.yaw + 1.3) * 0.28, hy, player.pos.z + Math.cos(player.yaw + 1.3) * 0.28);
+  const to = V3(d.pos.x - Math.sin(d.yaw) * 0.32, heightAt(d.pos.x, d.pos.z) + 0.60 * d.arch.size, d.pos.z - Math.cos(d.yaw) * 0.32);
+  const straight = from.distanceTo(to);
+  const slack = clamp(1 - d.tension, 0, 1);
+  const sag = slack * Math.min(straight * 0.30, 0.9);
+  const N = leashSegs.length;
+  let prev = from.clone();
+  for (let i = 1; i <= N; i++) {
+    const t = i / N;
+    const p = from.clone().lerp(to, t);
+    p.y -= Math.sin(t * Math.PI) * sag;
+    const seg = leashSegs[i - 1];
+    seg.visible = true;
+    _m.copy(prev).add(p).multiplyScalar(0.5);
+    seg.position.copy(_m);
+    _dir.copy(p).sub(prev);
+    seg.scale.y = _dir.length();
+    seg.quaternion.setFromUnitVectors(UP, _dir.normalize());
+    prev = p;
+  }
+  leashMat.color.setHSL(0.03, 0.5, 0.42 + d.tension * 0.22);
+}
+
+/* ============================================================
+   18 · interaction
+============================================================ */
+let focus = null;   // {kind, label, key, act}
+function findFocus() {
+  const px = player.pos.x, pz = player.pos.z;
+  const near = (x, z, r) => Math.hypot(x - px, z - pz) < r;
+
+  // client doors
+  for (const c of CLIENTS) {
+    if (!near(c.door.x, c.door.z, 3.4)) continue;
+    if (walk.active && walk.client === c) return { kind: "dropoff", label: `See ${c.dog} home`, client: c };
+    if (!walk.active) return { kind: "pickup", label: `Knock — ${c.name}'s door`, client: c };
+  }
+  if (walk.active) {
+    const d = walk.dog;
+    // water
+    const bowl = nearest(PROPS.bowls, px, pz, 3.0);
+    if (bowl && d.water < 0.96) return { kind: "drink", label: `Fill the bowl for ${d.name}`, at: bowl };
+    // bench
+    const b = nearest(PROPS.benches, px, pz, 3.2);
+    if (b) return { kind: "rest", label: `Sit a while`, at: b };
+    // viewpoint
+    const v = nearest(PROPS.viewpoints, px, pz, 5.0);
+    if (v) return { kind: "rest", label: `Stand at the rail`, at: v };
+    if (Math.hypot(d.pos.x - px, d.pos.z - pz) < 2.2) return { kind: "pet", label: `Crouch down with ${d.name}`, };
+  }
+  // regulars
+  for (const r of REGULARS) {
+    if (r.g.visible && near(r.x, r.z, 4.0)) return { kind: "talk", label: `Say hello`, who: r };
+  }
+  return null;
+}
+
+function onKey(k) {
+  if (k === "m") { toggleSheet("mapSheet"); drawMap(); return; }
+  if (k === "p") { toggleSheet("albumSheet"); drawWall(); return; }
+  if (k === "escape") { closeSheets(); if (photo.on) togglePhoto(); return; }
+  if (k === "c") { togglePhoto(); return; }
+  if (k >= "1" && k <= "4") { audio.setStation(+k - 1); return; }
+  if (k === "0") { audio.muted = !audio.muted; audio.onMoodChange(); whisper(audio.muted ? "…" : ""); return; }
+  if (k === "t") { setWeather(wx.idx + 1); return; }
+  if (k === "e") { interact(); return; }
+  if (k === "f" && photo.on) shoot();
+}
+canvas.addEventListener("click", () => { if (photo.on) shoot(); });
+
+function interact() {
+  if (photo.on) { shoot(); return; }
+  if (!focus) return;
+  audio.wake();
+  switch (focus.kind) {
+    case "pickup": startWalk(focus.client); break;
+    case "dropoff": endWalk(focus.client); break;
+    case "drink": {
+      const d = walk.dog;
+      d.state = "drink"; d.stateT = 3.2; d.target = focus.at;
+      d.water = clamp(d.water + 0.55, 0, 1);
+      d.calm = clamp(d.calm + 0.06, 0, 1);
+      walk.drinks++; rep.add(0.6);
+      whisper(`${d.name} drinks like it's the best water in the city. It might be.`);
+      audio.blip(520, .1, "sine", .05);
+      break;
+    }
+    case "rest": {
+      const d = walk.dog;
+      d.state = "rest"; d.stateT = 6;
+      d.energy = clamp(d.energy + 0.4, 0, 1);
+      d.calm = clamp(d.calm + 0.2, 0, 1);
+      walk.rests++; rep.add(0.8);
+      resting = 5.5;
+      whisper(pick([
+        `You sit. ${d.name} leans against your leg and watches the street.`,
+        `Nothing happens for a while. That was the point.`,
+        `${d.name} sighs and puts their chin on your shoe.`,
+      ]));
+      break;
+    }
+    case "pet": {
+      const d = walk.dog;
+      d.calm = clamp(d.calm + 0.22, 0, 1);
+      rep.add(0.3);
+      const t = rep.trust[walk.client.id] || 0;
+      rep.trust[walk.client.id] = Math.min(100, t + 0.8);
+      whisper(pick([`${d.name} pushes their head into your hand.`,
+                    `Two ears, one good scratch. The world gets simpler.`,
+                    `${d.name} closes their eyes.`]));
+      audio.blip(320, .18, "sine", .04);
+      break;
+    }
+    case "talk": {
+      const r = focus.who;
+      const idx = Math.min(r.lines.length - 1, Math.floor(r.met / 3));
+      whisper(`${r.name}: “${r.lines[idx]}”`);
+      r.met++; rep.add(0.5);
+      audio.blip(440, .07, "sine", .04);
+      break;
+    }
+  }
+}
+
+let resting = 0;
+
+function startWalk(c) {
+  walk.client = c;
+  walk.dog = makeDog(c);
+  walk.active = true;
+  walk.dist = 0; walk.sniffs = 0; walk.drinks = 0; walk.rests = 0; walk.greets = 0; walk.photos = 0; walk.t = 0;
+  walk.districts = new Set();
+  const trust = rep.trust[c.id] || 0;
+  const line = trust > 25 ? c.greet[1] : c.greet[0];
+  whisper(`${c.name}: “${line}”`);
+  audio.bark(ARCHETYPES[c.type].size > 1);
+  $("care").classList.add("on");
+  $("tension").classList.add("on");
+}
+function endWalk(c) {
+  const d = walk.dog;
+  const attention = walk.sniffs * 0.6 + walk.drinks * 1.2 + walk.rests * 1.4 + walk.greets * 0.8 + walk.photos * 0.5;
+  const condition = (d.calm * 1.6 + d.water * 1.1 + d.energy * 0.9);
+  const wander = walk.districts.size * 0.7 + Math.min(walk.dist / 260, 3);
+  const score = attention + condition + wander;
+  const gain = clamp(1.2 + score * 0.42, 1, 9);
+  rep.add(gain);
+  rep.trust[c.id] = Math.min(100, (rep.trust[c.id] || 0) + clamp(score * 0.9, 1, 12));
+
+  const warm = score > 7;
+  const line = warm ? pick(c.warm) : c.cool[0];
+  $("cardWho").textContent = `${d.name} is home`;
+  $("cardLine").textContent = `“${line}”`;
+  $("cardStats").innerHTML = [
+    `${(walk.dist / 100).toFixed(2)} km walked`,
+    `${Math.floor(walk.t / 60)} min out`,
+    walk.sniffs ? `${walk.sniffs} good long sniffs` : null,
+    walk.drinks ? `${walk.drinks} bowls filled` : null,
+    walk.rests ? `${walk.rests} rests taken` : null,
+    walk.greets ? `${walk.greets} dogs met` : null,
+    walk.photos ? `${walk.photos} photographs` : null,
+    `${[...walk.districts].length} districts crossed`,
+    `— ${rep.tier()} —`,
+  ].filter(Boolean).join("<br>");
+  $("card").classList.add("on");
+  setTimeout(() => $("card").classList.remove("on"), 7200);
+
+  scene.remove(d.g);
+  walk.active = false; walk.dog = null; walk.client = null;
+  $("care").classList.remove("on");
+  $("tension").classList.remove("on");
+  drawLeash(null);
+  audio.blip(392, .3, "sine", .05);
+  setTimeout(() => audio.blip(523, .5, "sine", .04), 220);
+  persist();
+}
+
+/* ============================================================
+   19 · the whisper line
+============================================================ */
+let whisperT = 0;
+const saidOnce = new Set();
+function whisper(text) {
+  if (!text) { $("whisper").classList.remove("on"); return; }
+  $("whisper").textContent = text;
+  $("whisper").classList.add("on");
+  whisperT = 5.5 + text.length * 0.022;
+}
+function whisperOnce(id, text) {
+  if (saidOnce.has(id)) return;
+  saidOnce.add(id);
+  whisper(text);
+}
+
+/* ============================================================
+   20 · photography
+============================================================ */
+const photo = { on: false, fov: 50 };
+function togglePhoto() {
+  photo.on = !photo.on;
+  $("finder").classList.toggle("on", photo.on);
+  canvas.classList.toggle("photo", photo.on);
+  $("hud").style.opacity = photo.on ? 0 : 1;
+  if (photo.on) whisper("");
+}
+function shoot() {
+  const flash = $("flash");
+  flash.style.transition = "none"; flash.style.opacity = "0.85";
+  requestAnimationFrame(() => { flash.style.transition = "opacity .5s ease"; flash.style.opacity = "0"; });
+  audio.blip(1200, .05, "square", .05);
+
+  renderer.render(scene, camera);   // fresh frame with the HUD hidden
+  const src = renderer.domElement;
+  const W = 420, H = Math.round(W * src.height / src.width);
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  g.drawImage(src, 0, 0, W, H);
+  const hh = Math.floor(time.h), mm = Math.floor((time.h % 1) * 60);
+  const cap = `${districtAt(player.pos.x, player.pos.z).name} · ${hh}:${mm.toString().padStart(2, "0")} · ${wx.name}`;
+  photos.push({ src: cv.toDataURL("image/jpeg", 0.72), cap });
+  while (photos.length > 14) photos.shift();
+  if (walk.active) { walk.photos++; rep.add(0.4); }
+  persist();
+  whisper("");
+  setTimeout(() => whisper(`Kept. ${cap}`), 260);
+}
+
+/* ============================================================
+   21 · the map you are drawing
+============================================================ */
+const MAPCELL = 9;
+function markVisited(x, z) {
+  visited.add(`${Math.round(x / MAPCELL)},${Math.round(z / MAPCELL)}`);
+}
+function drawMap() {
+  const cv = $("mapCanvas"), g = cv.getContext("2d"), S = cv.width;
+  const p = v => (v + HALF) / WORLD * S;
+  g.fillStyle = "#efe3cd"; g.fillRect(0, 0, S, S);
+
+  // paper grain
+  g.globalAlpha = .05;
+  for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? "#000" : "#8a6a3a"; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
+  g.globalAlpha = 1;
+
+  // only what you've walked
+  g.save();
+  g.beginPath();
+  for (const v of visited) {
+    const [i, j] = v.split(",").map(Number);
+    g.rect(p(i * MAPCELL) - 13, p(j * MAPCELL) - 13, 26, 26);
+  }
+  g.clip();
+
+  // water
+  g.fillStyle = "#a9bfc4"; g.fillRect(0, p(WATER_Z), S, S - p(WATER_Z));
+  // park
+  g.fillStyle = "#c3cf9d";
+  g.beginPath(); g.arc(p(PARK.x), p(PARK.z), (PARK.r / WORLD) * S, 0, 7); g.fill();
+  // streets, sketched
+  g.strokeStyle = "#bda98a"; g.lineWidth = 3.2; g.lineCap = "round";
+  for (const L of LINES) {
+    if (L > WATER_Z - 12) continue;
+    for (const axis of [0, 1]) {
+      g.beginPath();
+      const wob = () => (Math.random() - .5) * 2.2;
+      if (axis === 0) { g.moveTo(p(L) + wob(), 0); g.lineTo(p(L) + wob(), p(WATER_Z - 6)); }
+      else { g.moveTo(0, p(L) + wob()); g.lineTo(S, p(L) + wob()); }
+      g.stroke();
+    }
+  }
+  // buildings as faint blocks
+  g.fillStyle = "rgba(120,102,80,.30)";
+  for (const r of RECTS) {
+    if (r.hw > 40) continue;
+    g.fillRect(p(r.x - r.hw), p(r.z - r.hd), (r.hw * 2 / WORLD) * S, (r.hd * 2 / WORLD) * S);
+  }
+  g.restore();
+
+  // district names, hand-lettered feel
+  g.textAlign = "center";
+  for (const d of DISTRICTS) {
+    const seen = [...visited].some(v => {
+      const [i, j] = v.split(",").map(Number);
+      return Math.hypot(i * MAPCELL - d.x, j * MAPCELL - d.z) < 90;
+    });
+    if (!seen) continue;
+    g.fillStyle = "rgba(70,58,44,.85)";
+    g.font = "italic 21px Georgia, serif";
+    g.fillText(d.name, p(d.x), p(d.z));
+    g.fillStyle = "rgba(110,95,74,.6)";
+    g.font = "italic 13px Georgia, serif";
+    g.fillText(d.note, p(d.x), p(d.z) + 18);
+  }
+  // client doors you know
+  for (const c of CLIENTS) {
+    if (!(rep.trust[c.id] > 0)) continue;
+    g.fillStyle = "#a8593c";
+    g.beginPath(); g.arc(p(c.door.x), p(c.door.z), 4.5, 0, 7); g.fill();
+    g.fillStyle = "rgba(70,58,44,.8)"; g.font = "13px Georgia, serif"; g.textAlign = "left";
+    g.fillText(`${c.name} & ${c.dog}`, p(c.door.x) + 9, p(c.door.z) + 4);
+    g.textAlign = "center";
+  }
+  // you
+  g.strokeStyle = "#2f2a24"; g.lineWidth = 2;
+  g.beginPath(); g.arc(p(player.pos.x), p(player.pos.z), 6, 0, 7); g.stroke();
+  g.beginPath(); g.moveTo(p(player.pos.x), p(player.pos.z));
+  g.lineTo(p(player.pos.x) + Math.sin(player.yaw) * 15, p(player.pos.z) + Math.cos(player.yaw) * 15);
+  g.stroke();
+
+  const pct = Math.round(Math.min(1, visited.size / 2600) * 100);
+  $("mapNote").textContent = `${SEASONS[world.season % 4].name} · day ${world.day + 1} · you have walked about ${pct}% of it · ${rep.tier()}`;
+}
+
+function drawWall() {
+  const w = $("wall");
+  if (!photos.length) { w.innerHTML = `<div class="empty">Nothing on the wall yet. Press <b>C</b> out there.</div>`; return; }
+  w.innerHTML = photos.slice().reverse().map(p =>
+    `<figure style="--r:${(Math.random() * 2.4 - 1.2).toFixed(2)}deg"><img src="${p.src}" alt=""><figcaption>${p.cap}</figcaption></figure>`
+  ).join("");
+}
+
+function toggleSheet(id) {
+  const el = $(id), was = el.classList.contains("on");
+  closeSheets();
+  if (!was) el.classList.add("on");
+}
+function closeSheets() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("on")); }
+document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closeSheets));
+
+/* ============================================================
+   22 · player update
+============================================================ */
+function updatePlayer(dt) {
+  let mx = 0, mz = 0;
+  if (keys["w"] || keys["arrowup"]) mz += 1;
+  if (keys["s"] || keys["arrowdown"]) mz -= 1;
+  if (keys["a"] || keys["arrowleft"]) mx -= 1;
+  if (keys["d"] || keys["arrowright"]) mx += 1;
+  if (stick) { mx += stick.x; mz -= stick.y; }
+  if (resting > 0) { mx = 0; mz = 0; }
+
+  // Camera-relative basis. Forward is (sin y, cos y), so screen-right is
+  // forward × up = (-cos y, sin y). The previous form used (cos y, -sin y),
+  // which is exactly its negation — D strafed left.
+  const len = Math.hypot(mx, mz);
+  const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
+  let wx_ = 0, wz_ = 0;
+  if (len > 0.05) {
+    mx /= Math.max(1, len); mz /= Math.max(1, len);
+    wx_ = mz * sy - mx * cy;
+    wz_ = mz * cy + mx * sy;
+  }
+  // a walking pace by default; shift is a brisk one, never a sprint
+  let base = keys["shift"] ? 6.0 : 3.4;
+  // a strong dog on a taut leash makes you work
+  if (walk.dog) base *= 1 - walk.dog.tension * 0.34 * walk.dog.arch.pull * 0.6;
+  if (holdKey()) base *= 0.62;
+
+  const target = V3(wx_ * base, 0, wz_ * base);
+  player.vel.x = damp(player.vel.x, target.x, 16, dt);
+  player.vel.z = damp(player.vel.z, target.z, 16, dt);
+  player.pos.x += player.vel.x * dt;
+  player.pos.z += player.vel.z * dt;
+  resolve(player.pos, 0.42);
+
+  player.speed = Math.hypot(player.vel.x, player.vel.z);
+  if (player.speed > 0.2) player.yaw = damp(player.yaw, Math.atan2(player.vel.x, player.vel.z), 15, dt);
+  player.bob += dt * (1.6 + player.speed * 2.6);
+
+  const y = heightAt(player.pos.x, player.pos.z);
+  player.g.position.set(player.pos.x, y, player.pos.z);
+  player.g.rotation.y = player.yaw;
+  animPerson(player.g, player.bob, clamp(player.speed / 2.4, 0, 1.15));
+  // the leash hand reaches toward the dog
+  if (walk.dog) {
+    const rel = Math.atan2(walk.dog.pos.x - player.pos.x, walk.dog.pos.z - player.pos.z) - player.yaw;
+    player.g.userData.armR.rotation.x = -0.5 - walk.dog.tension * 0.7;
+    player.g.userData.armR.rotation.z = clamp(Math.sin(rel) * 0.7, -0.9, 0.9);
+  } else {
+    player.g.userData.armR.rotation.z = damp(player.g.userData.armR.rotation.z, 0, 5, dt);
+  }
+
+  walk.dist += player.speed * dt;
+  markVisited(player.pos.x, player.pos.z);
+  if (walk.active) walk.districts.add(districtAt(player.pos.x, player.pos.z).id);
+
+  // camera
+  cam.yaw = damp(cam.yaw, cam.tYaw, 9, dt);
+  cam.pitch = damp(cam.pitch, cam.tPitch, 9, dt);
+  cam.dist = damp(cam.dist, resting > 0 ? 4.4 : cam.tDist, 3, dt);
+  const cd = cam.dist;
+  const ey = y + 1.55 + Math.sin(cam.pitch) * cd;
+  const ex = player.pos.x - Math.sin(cam.yaw) * Math.cos(cam.pitch) * cd;
+  const ez = player.pos.z - Math.cos(cam.yaw) * Math.cos(cam.pitch) * cd;
+  const gh = heightAt(ex, ez) + 1.1;
+  camera.position.set(ex, Math.max(ey, gh), ez);
+  camera.lookAt(player.pos.x, y + 1.35 - cam.pitch * 0.6, player.pos.z);
+
+  const wantFov = photo.on ? photo.fov : 52;
+  if (Math.abs(camera.fov - wantFov) > 0.01) {
+    camera.fov = damp(camera.fov, wantFov, 8, dt);
+    camera.updateProjectionMatrix();
+  }
+}
+
+/* ============================================================
+   23 · sky / light / grade per frame
+============================================================ */
+const _fog = new THREE.Color();
+function updateSky(dt) {
+  // weather eases in
+  for (const k of ["fog", "light", "sat", "rain", "snow", "wet", "wind", "out"]) {
+    wx[k] = damp(wx[k], wx.target[k], 0.9, dt);
+  }
+  wx.id = wx.target.id; wx.name = wx.target.name;
+
+  const s = skyAt(time.h);
+  const lightMul = wx.light;
+  // a wet day is a darker day — the sky loses colour AND brightness, not just
+  // the sun. Without this, "rain" is just noon with dots falling through it.
+  const gloom = lerp(1, lightMul, 0.55);
+
+  skyUniforms.uTop.value.copy(s.top).lerp(_cA.setHex(0x7d848c), (1 - wx.sat) * 0.75).multiplyScalar(gloom);
+  skyUniforms.uHorizon.value.copy(s.hor).lerp(_cA.setHex(0x9aa1a6), (1 - wx.sat) * 0.65).multiplyScalar(gloom);
+  skyUniforms.uGround.value.copy(s.gnd);
+  skyUniforms.uSunCol.value.copy(s.sun);
+  skyUniforms.uSunI.value = s.i * lightMul * 0.5;
+  skyUniforms.uNight.value = s.night * clamp(1.4 - wx.fog / 2, 0, 1);
+  skyUniforms.uHaze.value = clamp(wx.fog / 5, 0, 1);
+
+  // sun direction: a low arc, so the city keeps its long shadows.
+  // up at ~5:30, down at ~20:00 — this has to agree with the sky palette,
+  // or golden hour arrives after the sun has already set.
+  const ang = (time.h / 24) * Math.PI * 2 - Math.PI / 2;
+  const el = Math.sin((time.h - 5.5) / 14.5 * Math.PI);
+  const dir = V3(Math.cos(ang) * 0.85, el * 0.95, Math.sin(ang) * 0.55).normalize();
+  skyUniforms.uSunDir.value.copy(dir);
+  // the shadow-casting light keeps a floor under it: a directional light
+  // grazing the ground plane makes the whole world self-shadow
+  const lightDir = V3(dir.x, Math.max(el * 0.95, 0.16), dir.z).normalize();
+  sun.position.copy(player.pos).addScaledVector(lightDir, 120);
+  sun.target.position.copy(player.pos);
+  sun.color.copy(s.sun);
+  sun.intensity = s.i * lightMul;
+  // no crisp shadows once the sky turns diffuse — rain, fog and snow scatter
+  // the light, and a hard shadow under a fogbank reads as a bug
+  sun.castShadow = s.i * lightMul > 0.35 && wx.fog < 1.6;
+
+  // ambient leans on the *sky*, not the sunset horizon — otherwise the whole
+  // city turns orange and the warm grade reads as a dust storm
+  hemi.intensity = s.amb * 1.75 * gloom * lerp(1, 1.45, clamp(wx.fog / 3, 0, 1));
+  hemi.color.copy(s.hor).lerp(s.top, 0.62).lerp(_cA.setHex(0x9fb0c0), 0.25);
+  hemi.groundColor.copy(s.gnd).lerp(_cA.setHex(0x6a6a66), 0.35);
+  fill.color.copy(s.top).lerp(_cA.setHex(0xc8bfae), 0.62);   // pulled warm on purpose
+  fill.intensity = lerp(0.30, 0.95, s.amb) * gloom * lerp(1, 1.5, clamp(wx.fog / 3, 0, 1));
+
+  _fog.copy(s.fog).lerp(_cA.setHex(0xb0b6b8), (1 - wx.sat) * 0.6);
+  scene.fog.color.copy(_fog);
+  scene.fog.density = s.fd * wx.fog;
+  renderer.toneMappingExposure = s.ex * lerp(1, 0.88, clamp(wx.fog / 4, 0, 1));
+
+  // windows and lamps come on as the light goes
+  const dark = clamp(s.night + (1 - clamp(s.i / 1.6, 0, 1)) * 0.8, 0, 1);
+  for (const b of buildingBuckets) if (b.mat) b.mat.emissiveIntensity = dark * 1.35;
+  lampGlowMat.emissiveIntensity = dark * 2.4;
+  for (const c of CLIENTS) c.bulb.material.emissiveIntensity = 0.35 + dark * 1.6;
+
+  // rain darkens and slicks the streets
+  groundMat.roughness = lerp(0.94, 0.30, wx.wet);
+  groundMat.color.setScalar(SEASONS[world.season % 4].grass * lerp(1, 0.72, wx.wet));
+  waterMat.roughness = lerp(0.14, 0.5, wx.wet * 0.4);
+
+  // water ripple
+  const arr = water.geometry.attributes.position.array;
+  for (let i = 0; i < arr.length; i += 3) {
+    arr[i + 1] = Math.sin(now * 0.7 + waterBase[i] * 0.06) * 0.22 + Math.cos(now * 0.5 + waterBase[i + 2] * 0.08) * 0.18;
+  }
+  water.geometry.attributes.position.needsUpdate = true;
+}
+
+/* ============================================================
+   24 · HUD
+============================================================ */
+function setMeter(id, v) {
+  const el = $(id);
+  el.querySelector(".fill").style.width = (v * 100).toFixed(0) + "%";
+  el.classList.toggle("low", v < 0.32);
+}
+function updateHUD(dt) {
+  focus = findFocus();
+  const pr = $("prompt");
+  if (focus && !photo.on) {
+    pr.classList.add("on");
+    $("promptText").textContent = focus.label;
+  } else pr.classList.remove("on");
+
+  if (walk.dog) {
+    const d = walk.dog;
+    setMeter("mEnergy", d.energy);
+    setMeter("mWater", d.water);
+    setMeter("mCalm", d.calm);
+    $("tensionFill").style.width = (d.tension * 100).toFixed(0) + "%";
+    $("tensionFill").style.background = d.tension > 0.7 ? "#e0a05a" : "rgba(247,239,226,.55)";
+  }
+
+  if (whisperT > 0) { whisperT -= dt; if (whisperT <= 0) $("whisper").classList.remove("on"); }
+  if (photo.on) {
+    $("finderInfo").textContent =
+      `${Math.round(1200 / photo.fov)}mm · ${districtAt(player.pos.x, player.pos.z).name} · ${Math.floor(time.h)}:${Math.floor(time.h % 1 * 60).toString().padStart(2, "0")}`;
+  }
+}
+
+/* ambient noticing — the city offers, quietly */
+let noticeT = 22;
+const NOTICES = [
+  () => `A cat on the wall watches you both and decides you are not important.`,
+  () => `Someone's radio, three floors up, playing something older than you.`,
+  () => `The ${districtAt(player.pos.x, player.pos.z).name.replace(/^The /, "")} smells like rain on warm stone.`,
+  () => `A window opens. A hand shakes out a cloth. The window closes.`,
+  () => `Two pigeons argue about a chip. The chip does not survive.`,
+  () => `Somewhere behind you, a shop bell.`,
+  () => `The tram goes by empty, all its lights on.`,
+];
+function updateNotices(dt) {
+  noticeT -= dt;
+  if (noticeT > 0 || whisperT > 0 || photo.on) return;
+  noticeT = rr(38, 80);
+  if (rnd() < 0.55) whisper(pick(NOTICES)());
+}
+
+/* ============================================================
+   25 · loop
+============================================================ */
+const clock = new THREE.Clock();
+let now = 0, started = false;
+let SUBSTEPS = 1;
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta() || 0.016, 0.05);
+  now += dt;
+
+  if (started) {
+    // sub-step so the walk feels the same whether the machine draws at
+    // 120fps or crawls — the leash especially hates a long timestep
+    for (let i = 0; i < SUBSTEPS; i++) {
+      setHour(time.h + dt * time.flow, true);
+      updatePlayer(dt);
+      if (walk.dog) { updateDog(walk.dog, dt); walk.t += dt; }
+      updatePeds(dt);
+      updateRegulars(dt);
+      updateOtherDogs(dt);
+      updateNotices(dt);
+      if (resting > 0) resting -= dt;
+    }
+    drawLeash(walk.dog);
+    updateHUD(dt * SUBSTEPS);
+  } else {
+    // slow establishing drift over the city
+    const a = now * 0.045;
+    camera.position.set(Math.cos(a) * 150 + 20, 62, Math.sin(a) * 150 + 30);
+    camera.lookAt(10, 6, 0);
+    setHour(time.h + dt * 0.02, true);
+  }
+  updateSky(dt);
+  updatePrecip(dt);
+  sky.position.copy(camera.position);
+
+  renderer.render(scene, camera);
+}
+frame();
+
+/* ============================================================
+   26 · begin
+============================================================ */
+function begin() {
+  if (started) return;
+  started = true;
+  $("title").classList.add("gone");
+  setTimeout(() => $("title").style.display = "none", 1500);
+  audio.wake();
+  audio.setStation(1);
+  // start on a street in the old town, near the door you'll knock on
+  const c = CLIENTS.find(x => x.district === "oldtown") || CLIENTS[0];
+  player.pos.set(c.door.x + 7, 0, c.door.z + 7);
+  cam.tYaw = cam.yaw = Math.atan2(c.door.x - player.pos.x, c.door.z - player.pos.z);
+  const partOfDay = time.h < 5 ? "small hours" : time.h < 12 ? "morning" : time.h < 17.5 ? "afternoon" : time.h < 21 ? "evening" : "night";
+  setTimeout(() => whisper(`${SEASONS[world.season % 4].name}, ${partOfDay}. ${c.name}'s door is the one with the lamp over it.`), 1400);
+  setInterval(persist, 20000);
+}
+$("begin").addEventListener("click", begin);
+
+setHour(time.h, true);
+setWeather(0, true);
+$("dialStrip").children[0].classList.add("on");   // starts on plain city sound
+
+/* ---------- debug hooks ---------- */
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has("steps")) SUBSTEPS = clamp(parseInt(q.get("steps"), 10) || 1, 1, 12);
+  if (q.has("go")) begin();
+  if (q.has("h")) setHour(parseFloat(q.get("h")), true);
+  if (q.has("wx")) {
+    const i = WEATHER.findIndex(w => w.id === q.get("wx"));
+    if (i >= 0) setWeather(i, true);
+  }
+  if (q.has("at")) {
+    const [x, z] = q.get("at").split(",").map(Number);
+    player.pos.set(x, 0, z);
+  }
+  if (q.has("dog")) {
+    begin();
+    const c = CLIENTS.find(x => x.id === q.get("dog")) || CLIENTS[0];
+    player.pos.set(c.door.x + 2, 0, c.door.z + 2);
+    setTimeout(() => startWalk(c), 300);
+  }
+  window.__game = { player, walk, rep, time, wx, setHour, setWeather, CLIENTS, startWalk, begin, districtAt, heightAt };
+}
+</script>
+</body>
+</html>

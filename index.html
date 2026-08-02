@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dog Walker — two quiet games</title>
+<meta name="description" content="Two calm open-world games about walking dogs. No combat, no fail state — a place to wander and a rope to negotiate." />
+<style>
+  :root {
+    --paper: #f6f3e7;
+    --ink: #191e19;
+    --ink-2: #2b3026;
+    --moss: #7fa05c;
+    --sun: #e0a84e;
+    --mute: rgba(246,243,231,.62);
+    --line: rgba(246,243,231,.16);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    min-height: 100%;
+    background:
+      radial-gradient(1100px 620px at 72% -8%, rgba(127,160,92,.22), transparent 62%),
+      radial-gradient(900px 520px at 8% 104%, rgba(224,168,78,.14), transparent 60%),
+      var(--ink);
+    color: var(--paper);
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    line-height: 1.6;
+    padding: clamp(28px, 7vw, 96px) clamp(20px, 6vw, 40px) 64px;
+    display: flex; justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 880px; }
+
+  header { margin-bottom: clamp(38px, 7vw, 66px); }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px; letter-spacing: 3.4px; text-transform: uppercase;
+    color: var(--mute); margin-bottom: 20px;
+  }
+  h1 {
+    font-size: clamp(34px, 6.6vw, 60px); font-weight: 400; line-height: 1.12;
+    letter-spacing: -0.5px; text-wrap: balance; margin-bottom: 20px;
+  }
+  h1 em { font-style: italic; color: var(--moss); }
+  .lede { font-size: clamp(16px, 2.1vw, 19px); color: var(--mute); max-width: 34em; }
+
+  .games {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: clamp(18px, 3vw, 26px); margin-bottom: 56px;
+  }
+  .game {
+    display: flex; flex-direction: column;
+    border: 1px solid var(--line); border-radius: 3px;
+    padding: clamp(22px, 3.4vw, 30px);
+    background: rgba(246,243,231,.035);
+    text-decoration: none; color: inherit;
+    transition: border-color .35s ease, background .35s ease, transform .35s ease;
+  }
+  .game:hover, .game:focus-visible {
+    border-color: rgba(246,243,231,.42);
+    background: rgba(246,243,231,.07);
+    transform: translateY(-3px);
+  }
+  .game:focus-visible { outline: 2px solid var(--sun); outline-offset: 3px; }
+  .game .tag {
+    font-family: ui-monospace, Menlo, monospace; font-size: 10px;
+    letter-spacing: 2.4px; text-transform: uppercase; color: var(--sun);
+    margin-bottom: 14px;
+  }
+  .game h2 { font-size: clamp(23px, 3.2vw, 29px); font-weight: 400; margin-bottom: 12px; letter-spacing: .2px; }
+  .game p { color: var(--mute); font-size: 15px; margin-bottom: 20px; flex: 1; }
+  .game .go {
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px;
+    letter-spacing: 2.4px; text-transform: uppercase;
+    display: inline-flex; align-items: center; gap: 9px;
+  }
+  .game .go::after { content: "→"; transition: transform .3s ease; }
+  .game:hover .go::after { transform: translateX(5px); }
+
+  section { border-top: 1px solid var(--line); padding-top: 30px; margin-bottom: 34px; }
+  h3 {
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 400;
+    letter-spacing: 2.6px; text-transform: uppercase; color: var(--mute); margin-bottom: 18px;
+  }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; font-size: 15px; align-items: baseline; }
+  .keys dt { justify-self: start; }
+  kbd {
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 1px;
+    border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px;
+    background: rgba(0,0,0,.28); white-space: nowrap;
+  }
+  .keys dd { color: var(--mute); }
+  .note { font-size: 14px; color: var(--mute); max-width: 44em; }
+  .note + .note { margin-top: 12px; }
+
+  footer {
+    border-top: 1px solid var(--line); padding-top: 26px;
+    font-size: 13px; color: rgba(246,243,231,.42);
+    display: flex; flex-wrap: wrap; gap: 8px 22px;
+  }
+  footer a { color: rgba(246,243,231,.62); text-decoration: none; border-bottom: 1px solid var(--line); }
+  footer a:hover { color: var(--paper); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+    .game:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Two games · plays in the browser</p>
+    <h1>There is nothing to win here.<br><em>Walk slowly.</em></h1>
+    <p class="lede">Two open worlds with no combat, no crime and no fail state — only a place
+      to wander, dogs who have their own ideas, and people who slowly come to know you.</p>
+  </header>
+
+  <div class="games">
+    <a class="game" href="trail.html">
+      <span class="tag">Newest · nature</span>
+      <h2>The Quiet Miles</h2>
+      <p>Trails through woods and long grass, a river that runs down to the sea.
+         Cel-shaded in an anime register, with lofi over live birdsong. Deer break
+         cover if you get too close, and your dog will have opinions about it.</p>
+      <span class="go">Step outside</span>
+    </a>
+    <a class="game" href="city.html">
+      <span class="tag">First version · city</span>
+      <h2>The Long Walk</h2>
+      <p>A city that keeps its own hours — seven districts, a harbour, a green belt,
+         and residents on their own routines. Drag the sky to move the clock and
+         watch the windows come on.</p>
+      <span class="go">Step outside</span>
+    </a>
+  </div>
+
+  <section>
+    <h3>How to play</h3>
+    <dl class="keys">
+      <dt><kbd>W A S D</kbd></dt><dd>walk — hold <kbd>shift</kbd> to stride out</dd>
+      <dt><kbd>drag</kbd></dt><dd>look around</dd>
+      <dt><kbd>space</kbd></dt><dd>hold the lead steady, or crouch and reassure a frightened dog</dd>
+      <dt><kbd>E</kbd></dt><dd>knock at a door, sit down, let the dog drink, say hello</dd>
+      <dt><kbd>C</kbd> <kbd>P</kbd></dt><dd>raise the camera, then look at what you kept</dd>
+      <dt><kbd>M</kbd></dt><dd>the map, which fills in only where you have actually walked</dd>
+      <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>the radio — silence is a supported choice</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h3>The idea</h3>
+    <p class="note">The pull is noticing, not winning. Letting a sniff finish instead of pulling on,
+      filling a bowl, sitting on a log until the dog settles — those are the only things that move
+      the needle, and the needle is how warmly the valley greets you.</p>
+    <p class="note">The lead is the heart of it. The dog has its own will and its own strength;
+      you negotiate with a rope rather than steering. Hold <kbd>space</kbd> and you grip harder,
+      and the dog is reined in — but pull against a taut lead for too long and it costs their calm.</p>
+  </section>
+
+  <footer>
+    <span>Best in a desktop browser. Needs WebGL2.</span>
+    <a href="https://github.com/maaniksinha-hub/dog-walker">Source on GitHub</a>
+  </footer>
+</div>
+</body>
+</html>
