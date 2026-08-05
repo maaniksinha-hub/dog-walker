@@ -1,0 +1,3003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>THE HIGH COL — a valley, a dog, and a very long afternoon</title>
+<style>
+  :root {
+    --ink: #2b3026;
+    --paper: #f6f3e7;
+    --moss: #7fa05c;
+    --sun: #f2c777;
+    --soft: rgba(246,243,231,.74);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #0f1512; }
+  body {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Iowan Old Style", Georgia, serif;
+    color: var(--paper);
+    -webkit-font-smoothing: antialiased;
+  }
+  #c { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+  #c.dragging { cursor: grabbing; }
+  #c.photo { cursor: crosshair; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+
+  #whisper {
+    position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%);
+    font-size: 17px; letter-spacing: .3px;
+    color: var(--soft); text-shadow: 0 2px 16px rgba(0,0,0,.9);
+    opacity: 0; transition: opacity 1.1s ease; text-align: center;
+    max-width: min(620px, 84vw); line-height: 1.6;
+  }
+  #whisper.on { opacity: 1; }
+
+  #prompt {
+    position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%);
+    font-size: 15px; letter-spacing: .4px;
+    text-shadow: 0 2px 12px rgba(0,0,0,.85);
+    opacity: 0; transition: opacity .35s ease;
+    display: flex; align-items: center; gap: 9px;
+  }
+  #prompt.on { opacity: .95; }
+  .key {
+    display: inline-block; border: 1px solid rgba(246,243,231,.55);
+    border-radius: 5px; padding: 2px 8px; font-size: 11px; letter-spacing: 1px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    background: rgba(20,26,20,.4);
+  }
+
+  #care {
+    position: absolute; left: 26px; bottom: 26px;
+    display: flex; gap: 14px; align-items: flex-end;
+    opacity: 0; transition: opacity .8s ease;
+  }
+  #care.on { opacity: 1; }
+  .meter { width: 34px; }
+  .meter .lab {
+    font-size: 9px; letter-spacing: 1.6px; text-transform: uppercase;
+    color: rgba(246,243,231,.55); margin-bottom: 5px; font-family: ui-monospace, monospace;
+  }
+  .meter .bar { height: 2px; background: rgba(246,243,231,.22); border-radius: 2px; overflow: hidden; }
+  .meter .fill { height: 100%; width: 100%; background: var(--soft); transition: width .4s linear, background .6s ease; }
+  .meter.low .fill { background: var(--sun); }
+
+  #tension {
+    position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+    width: 190px; height: 3px; border-radius: 3px;
+    background: rgba(246,243,231,.15);
+    opacity: 0; transition: opacity .5s ease;
+  }
+  #tension.on { opacity: 1; }
+  #tensionFill { height: 100%; width: 0%; border-radius: 3px; background: rgba(246,243,231,.6); transition: background .3s ease; }
+
+  #instrument {
+    position: absolute; right: 24px; bottom: 24px;
+    display: flex; align-items: flex-end; gap: 18px;
+    pointer-events: auto; opacity: .36; transition: opacity .45s ease;
+  }
+  #instrument:hover, #instrument.awake { opacity: 1; }
+  .dial { position: relative; width: 74px; height: 74px; cursor: grab; }
+  .dial.dragging { cursor: grabbing; }
+  .dial svg { display: block; overflow: visible; }
+  .dial .cap {
+    position: absolute; left: 0; right: 0; top: 78px; text-align: center;
+    font-size: 9px; letter-spacing: 1.7px; text-transform: uppercase;
+    color: rgba(246,243,231,.6); font-family: ui-monospace, monospace; white-space: nowrap;
+  }
+  #radioBody {
+    background: rgba(24,32,26,.62); border: 1px solid rgba(246,243,231,.22);
+    border-radius: 8px; padding: 9px 12px 10px; width: 176px; backdrop-filter: blur(7px);
+  }
+  #radioName { font-size: 12px; letter-spacing: .8px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  #radioName small { font-size: 9px; letter-spacing: 1.4px; color: rgba(246,243,231,.5); font-family: ui-monospace, monospace; }
+  #dialStrip { display: flex; gap: 3px; margin-top: 8px; }
+  #dialStrip button { flex: 1; height: 16px; border: 0; border-radius: 3px; cursor: pointer; background: rgba(246,243,231,.16); transition: background .25s ease; }
+  #dialStrip button:hover { background: rgba(246,243,231,.34); }
+  #dialStrip button.on { background: var(--sun); }
+
+  .sheet {
+    position: fixed; inset: 0; z-index: 9;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(10,16,12,.74); backdrop-filter: blur(9px);
+    opacity: 0; pointer-events: none; transition: opacity .5s ease;
+  }
+  .sheet.on { opacity: 1; pointer-events: auto; }
+  .sheet .close {
+    position: absolute; top: 22px; right: 26px; font-size: 12px; letter-spacing: 1.6px;
+    color: rgba(246,243,231,.55); cursor: pointer; font-family: ui-monospace, monospace; text-transform: uppercase;
+  }
+  #mapCanvas { background: #efe7d2; border-radius: 3px; box-shadow: 0 30px 90px rgba(0,0,0,.6); max-width: 92vw; max-height: 74vh; }
+  #mapWrap { text-align: center; }
+  #mapNote { margin-top: 16px; font-size: 14px; color: rgba(246,243,231,.62); letter-spacing: .3px; }
+
+  #albumWrap { width: min(880px, 90vw); }
+  #albumWrap h2 { font-size: 15px; letter-spacing: 3px; text-transform: uppercase; font-weight: 400; color: rgba(246,243,231,.6); margin-bottom: 20px; text-align: center; font-family: ui-monospace, monospace; }
+  #wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; max-height: 66vh; overflow-y: auto; padding: 4px; }
+  #wall figure { background: var(--paper); padding: 8px 8px 0; border-radius: 2px; box-shadow: 0 12px 30px rgba(0,0,0,.5); transform: rotate(var(--r, 0deg)); }
+  #wall img { width: 100%; display: block; }
+  #wall figcaption { font-size: 10px; color: #5d6154; padding: 7px 2px 9px; letter-spacing: .4px; text-align: center; }
+  #wall .empty { grid-column: 1/-1; text-align: center; color: rgba(246,243,231,.45); padding: 40px 0; }
+
+  #title {
+    position: fixed; inset: 0; z-index: 12;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 30px;
+    background: linear-gradient(180deg, rgba(16,26,20,.28) 0%, rgba(14,20,16,.82) 100%);
+    transition: opacity 1.4s ease;
+  }
+  #title.gone { opacity: 0; pointer-events: none; }
+  #title h1 {
+    font-size: clamp(30px, 6.4vw, 70px); font-weight: 400;
+    letter-spacing: clamp(6px, 1.5vw, 15px); text-indent: clamp(6px, 1.5vw, 15px);
+    text-shadow: 0 6px 44px rgba(0,0,0,.8); margin-bottom: 16px;
+  }
+  #title .sub { font-size: clamp(14px, 1.9vw, 18px); color: rgba(246,243,231,.75); max-width: 31em; line-height: 1.75; margin-bottom: 34px; }
+  #keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 13px; color: rgba(246,243,231,.7); text-align: left; margin-bottom: 36px; max-width: 500px; line-height: 1.45; }
+  #keys > span:nth-child(odd) { justify-self: end; }
+  #begin {
+    font-family: inherit; font-size: 14px; letter-spacing: 4px; text-transform: uppercase;
+    color: var(--paper); background: transparent; border: 1px solid rgba(246,243,231,.5);
+    border-radius: 2px; padding: 15px 42px; cursor: pointer; transition: all .5s ease;
+  }
+  #begin:hover { background: rgba(246,243,231,.1); letter-spacing: 6px; }
+
+  #finder { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .35s ease; }
+  #finder.on { opacity: 1; }
+  #finder .bar { position: absolute; left: 0; right: 0; height: 9vh; background: rgba(8,12,9,.9); }
+  #finder .bar.t { top: 0; } #finder .bar.b { bottom: 0; }
+  #finder .grid { position: absolute; inset: 9vh 0; }
+  #finder .grid i { position: absolute; background: rgba(246,243,231,.16); }
+  #finder .info { position: absolute; bottom: calc(9vh + 16px); left: 30px; font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 1.6px; color: rgba(246,243,231,.72); }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 8; }
+
+  #card {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-46%);
+    z-index: 7; width: min(430px, 86vw);
+    background: rgba(20,28,22,.84); backdrop-filter: blur(12px);
+    border: 1px solid rgba(246,243,231,.18); border-radius: 4px;
+    padding: 28px 32px; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity .7s ease, transform .7s ease;
+  }
+  #card.on { opacity: 1; transform: translate(-50%,-50%); }
+  #card h3 { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; font-weight: 400; color: rgba(246,243,231,.5); margin-bottom: 16px; font-family: ui-monospace, monospace; }
+  #card .line { font-size: 15px; line-height: 1.7; color: rgba(246,243,231,.92); margin-bottom: 18px; }
+  #card .stats { font-size: 12px; color: rgba(246,243,231,.58); line-height: 1.9; font-family: ui-monospace, monospace; letter-spacing: .6px; }
+
+  #touch { position: fixed; left: 0; bottom: 0; width: 45vw; height: 45vh; z-index: 1; display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="touch"></div>
+
+<div id="hud">
+  <div id="whisper"></div>
+  <div id="prompt"><span class="key">E</span><span id="promptText"></span></div>
+
+  <div id="care">
+    <div class="meter" id="mEnergy"><div class="lab">rest</div><div class="bar"><div class="fill"></div></div></div>
+    <div class="meter" id="mWater"><div class="lab">water</div><div class="bar"><div class="fill"></div></div></div>
+    <div class="meter" id="mCalm"><div class="lab">calm</div><div class="bar"><div class="fill"></div></div></div>
+  </div>
+  <div id="tension"><div id="tensionFill"></div></div>
+
+  <div id="instrument">
+    <div class="dial" id="skyDial">
+      <svg width="74" height="74" viewBox="0 0 74 74">
+        <circle cx="37" cy="37" r="30" fill="rgba(24,32,26,.5)" stroke="rgba(246,243,231,.22)" stroke-width="1"/>
+        <circle cx="37" cy="37" r="30" fill="none" stroke="rgba(246,243,231,.28)" stroke-width="1" stroke-dasharray="2 3"/>
+        <circle id="skyKnob" cx="37" cy="7" r="5" fill="#f2c777"/>
+      </svg>
+      <div class="cap" id="skyCap">7:00</div>
+    </div>
+    <div class="dial" id="wxDial">
+      <svg width="74" height="74" viewBox="0 0 74 74">
+        <circle cx="37" cy="37" r="30" fill="rgba(24,32,26,.5)" stroke="rgba(246,243,231,.22)" stroke-width="1"/>
+        <g id="wxTicks"></g>
+        <line id="wxHand" x1="37" y1="37" x2="37" y2="13" stroke="rgba(246,243,231,.82)" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="37" cy="37" r="2.5" fill="rgba(246,243,231,.82)"/>
+      </svg>
+      <div class="cap" id="wxCap">clear</div>
+    </div>
+    <div id="radio">
+      <div id="radioBody">
+        <div id="radioName"><span id="stName">Birds only</span><small id="stTag">NATURE</small></div>
+        <div id="dialStrip"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="finder">
+  <div class="bar t"></div><div class="bar b"></div>
+  <div class="grid">
+    <i style="left:33.33%;top:0;width:1px;height:100%"></i>
+    <i style="left:66.66%;top:0;width:1px;height:100%"></i>
+    <i style="top:33.33%;left:0;height:1px;width:100%"></i>
+    <i style="top:66.66%;left:0;height:1px;width:100%"></i>
+  </div>
+  <div class="info" id="finderInfo">50mm</div>
+</div>
+<div id="flash"></div>
+
+<div id="card">
+  <h3 id="cardWho">home again</h3>
+  <div class="line" id="cardLine"></div>
+  <div class="stats" id="cardStats"></div>
+</div>
+
+<div class="sheet" id="mapSheet">
+  <span class="close" data-close="mapSheet">M · close</span>
+  <div id="mapWrap"><canvas id="mapCanvas" width="900" height="900"></canvas><div id="mapNote"></div></div>
+</div>
+
+<div class="sheet" id="albumSheet">
+  <span class="close" data-close="albumSheet">P · close</span>
+  <div id="albumWrap"><h2>the shelf by the window</h2><div id="wall"></div></div>
+</div>
+
+<div id="title">
+  <h1>THE HIGH COL</h1>
+  <p class="sub">A glacial valley under enormous cloud — flower meadows, a braided stream,
+     snow on the tops all summer. Nothing to win. Walk up it slowly and let the day turn.</p>
+  <div id="keys">
+    <span class="key">W A S D</span><span>walk &nbsp;·&nbsp; hold <b>shift</b> to stride out</span>
+    <span class="key">drag</span><span>look around</span>
+    <span class="key">SPACE</span><span>hold the lead steady — the heart of it</span>
+    <span class="key">E</span><span>knock, sit, fill a bowl, crouch down</span>
+    <span class="key">C</span><span>camera &nbsp;·&nbsp; <b>P</b> the shelf of photographs</span>
+    <span class="key">M</span><span>the map you're drawing as you go</span>
+    <span class="key">1-4</span><span>the radio &nbsp;·&nbsp; <b>drag the dials</b> for sky and weather</span>
+  </div>
+  <button id="begin">step outside</button>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+/* ============================================================
+   0 · tools
+============================================================ */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+const damp = (a, b, l, dt) => lerp(a, b, 1 - Math.exp(-l * dt));
+let seed = 77123;
+const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+const rr = (a, b) => a + rnd() * (b - a);
+const pick = arr => arr[Math.floor(rnd() * arr.length) % arr.length];
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/* value noise + fBm, the shape of all the land */
+function hash2(i, j) {
+  // The shifts must be logical (>>>). With an arithmetic >>, bit 31 of
+  // (n >> 16) is the sign bit of n, so `n ^ (n >> 16)` always XORs bit 31
+  // with itself and clears it — capping every value at 0.5 instead of 1.0.
+  let n = (i * 374761393 + j * 668265263) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, z) {
+  const i = Math.floor(x), j = Math.floor(z);
+  let fx = x - i, fz = z - j;
+  fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1);
+  return lerp(lerp(a, b, fx), lerp(c, d, fx), fz);
+}
+function fbm(x, z, oct = 5, lac = 2.03, gain = 0.5) {
+  let v = 0, a = 0.5, fx = x, fz = z;
+  for (let i = 0; i < oct; i++) { v += a * vnoise(fx, fz); fx *= lac; fz *= lac; a *= gain; }
+  return v;
+}
+
+/* ============================================================
+   1 · renderer — cel shading, warm grade
+============================================================ */
+const canvas = $("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0xc9dcd2, 0.0022);
+
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 5200);
+camera.position.set(0, 8, 16);
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* a three-band ramp: the whole anime look starts here */
+const RAMP = (() => {
+  const d = new Uint8Array([64, 64, 132, 132, 210, 210, 255, 255]);
+  const t = new THREE.DataTexture(d, 8, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+})();
+const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: RAMP, ...extra });
+
+const sun = new THREE.DirectionalLight(0xfff0cf, 2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -52; sun.shadow.camera.right = 52;
+sun.shadow.camera.top = 52; sun.shadow.camera.bottom = -52;
+sun.shadow.camera.near = 30; sun.shadow.camera.far = 300;
+sun.shadow.bias = -0.0007;
+sun.shadow.normalBias = 0.06;
+scene.add(sun, sun.target);
+
+/* the backlight is what makes it read as anime rather than as a toy:
+   a cool rim from behind the sun, banded by the same ramp */
+const rim = new THREE.DirectionalLight(0xbfe0ff, 1.15);
+scene.add(rim, rim.target);
+
+const hemi = new THREE.HemisphereLight(0xcfe6f2, 0x60704a, 1.0);
+scene.add(hemi);
+const fill = new THREE.AmbientLight(0xa9c0b4, 0.4);
+scene.add(fill);
+
+/* ============================================================
+   2 · sky — deep blue, and cumulus you can fly between
+   The clouds are real geometry, not a noise layer painted on the dome.
+   Painted cumulus needs a silhouette that holds up against a mountain
+   ridge and parallax as you walk, and a flat fBm layer gives neither.
+============================================================ */
+const skyU = {
+  uTop: { value: new THREE.Color(0x1e6fd0) },
+  uHorizon: { value: new THREE.Color(0xcfe6f2) },
+  uGround: { value: new THREE.Color(0x8b9a7a) },
+  uSunDir: { value: V3(0, 1, 0) },
+  uSunCol: { value: new THREE.Color(0xffeec4) },
+  uSunI: { value: 1 },
+  uNight: { value: 0 },
+  uHaze: { value: 0 },
+};
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(2600, 40, 24),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyU,
+    vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      varying vec3 vD;
+      uniform vec3 uTop, uHorizon, uGround, uSunDir, uSunCol;
+      uniform float uSunI, uNight, uHaze;
+      float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+      void main(){
+        vec3 d = normalize(vD);
+        float t = d.y;
+        vec3 col = mix(uGround, uHorizon, smoothstep(-0.20, 0.02, t));
+        // a hard, saturated gradient — alpine skies go deep very quickly
+        col = mix(col, uTop, pow(smoothstep(0.0, 0.72, t), 0.78));
+        col = mix(col, uHorizon, uHaze * (1.0 - smoothstep(0.0, 0.5, t)) * 0.9);
+        float sd = max(dot(d, normalize(uSunDir)), 0.0);
+        col += uSunCol * pow(sd, 1400.0) * 8.0 * uSunI;
+        col += uSunCol * pow(sd, 5.0) * 0.26 * uSunI;
+        if (uNight > 0.01 && t > 0.0) {
+          vec3 g = floor(d * 300.0);
+          col += vec3(smoothstep(0.9975, 0.9995, hash3(g))) * smoothstep(0.0, 0.28, t) * uNight;
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }`
+  })
+);
+sky.frustumCulled = false;
+scene.add(sky);
+
+/* ---------- cumulus, built out of spheres ----------
+   Each tower is a cluster: a broad flat-bottomed base with smaller puffs
+   stacked and offset upward, which is what gives the cauliflower edge. The
+   shader is a wrapped diffuse against the sun plus a height term, banded
+   just enough to read as painted rather than rendered. */
+const cloudU = {
+  uSunDir: { value: V3(0, 1, 0) },
+  uLit:    { value: new THREE.Color(0xffffff) },
+  uShade:  { value: new THREE.Color(0x9db4d0) },
+  uBase:   { value: new THREE.Color(0x7f95b4) },
+  uRim:    { value: new THREE.Color(0xfff0d0) },
+  uOpacity:{ value: 1 },
+};
+const cloudMat = new THREE.ShaderMaterial({
+  uniforms: cloudU, transparent: true, fog: false,
+  vertexShader: `
+    varying vec3 vN; varying vec3 vL;
+    void main(){
+      vec4 wp = instanceMatrix * vec4(position, 1.0);
+      vN = normalize(mat3(instanceMatrix) * normal);
+      vL = wp.xyz;
+      gl_Position = projectionMatrix * modelViewMatrix * wp;
+    }`,
+  fragmentShader: `
+    varying vec3 vN; varying vec3 vL;
+    uniform vec3 uSunDir, uLit, uShade, uBase, uRim;
+    uniform float uOpacity;
+    void main(){
+      vec3 n = normalize(vN);
+      float sun = dot(n, normalize(uSunDir));
+      float wrap = sun * 0.5 + 0.5;                 // light wraps right round a cloud
+      float up = n.y * 0.5 + 0.5;
+      float k = wrap * 0.62 + up * 0.5;
+      // three bands, softly stepped: base shadow, mid, sunlit top
+      vec3 col = mix(uBase, uShade, smoothstep(0.02, 0.30, k));
+      col = mix(col, uLit, smoothstep(0.22, 0.62, k));
+      // forward scatter at the sunward edge
+      col += uRim * pow(max(sun, 0.0), 3.0) * 0.22;
+      gl_FragColor = vec4(col, uOpacity);
+    }`
+});
+const CLOUDS = [];
+{
+  const puff = new THREE.IcosahedronGeometry(1, 2);
+  const parts = [];
+  // 26 towers ringed around the valley, biggest ones up the head
+  for (let c = 0; c < 26; c++) {
+    const a = (c / 26) * Math.PI * 2 + rr(-0.1, 0.1);
+    const dist = rr(900, 2000);
+    const cx = Math.cos(a) * dist, cz = Math.sin(a) * dist;
+    const base = rr(520, 760);
+    const grand = rnd() < 0.45;                    // some of them tower
+    const H = grand ? rr(420, 760) : rr(150, 300);
+    const W = grand ? rr(230, 380) : rr(140, 230);
+    const n = grand ? 30 : 14;
+    for (let i = 0; i < n; i++) {
+      const f = i / (n - 1);                       // 0 at the base, 1 at the top
+      const spread = W * (1 - f * 0.55) * rr(0.35, 0.95);
+      const ang = rr(0, 6.28);
+      parts.push({
+        x: cx + Math.cos(ang) * spread * rr(0.2, 1),
+        y: base + f * H + rr(-18, 18),
+        z: cz + Math.sin(ang) * spread * rr(0.2, 1),
+        r: W * rr(0.52, 0.86) * (1 - f * 0.38),
+        cluster: c, drift: rr(0.6, 1.4),
+      });
+    }
+  }
+  const im = new THREE.InstancedMesh(puff, cloudMat, parts.length);
+  im.frustumCulled = false;
+  const o = new THREE.Object3D();
+  parts.forEach((pt, i) => {
+    o.position.set(pt.x, pt.y, pt.z);
+    o.scale.set(pt.r * rr(1.0, 1.35), pt.r * rr(0.75, 1.0), pt.r * rr(1.0, 1.35));
+    o.rotation.set(rr(0, 6.3), rr(0, 6.3), rr(0, 6.3));
+    o.updateMatrix();
+    im.setMatrixAt(i, o.matrix);
+    CLOUDS.push(pt);
+  });
+  im.instanceMatrix.needsUpdate = true;
+  im.renderOrder = -1;
+  scene.add(im);
+  var cloudMesh = im;
+}
+
+const SKY_KEYS = [
+  { h: 0,    top: 0x0a1830, hor: 0x1b2c44, gnd: 0x121a1c, sun: 0xa8c0e0, i: 0.10, amb: 0.32, fog: 0x16242e, fd: 0.0034, ex: 0.94, night: 1, cl: 0.5, cc: 0x3b4a60, cd: 0x243044 },
+  { h: 5.0,  top: 0x2a4570, hor: 0x7a6a78, gnd: 0x2e3630, sun: 0xd8a894, i: 0.32, amb: 0.48, fog: 0x5a5a62, fd: 0.0038, ex: 0.98, night: 0.55, cl: 0.7, cc: 0xc09aa4, cd: 0x6a6478 },
+  { h: 6.6,  top: 0x3a7fc8, hor: 0xf0b784, gnd: 0x5f6a4a, sun: 0xffc184, i: 1.45, amb: 0.74, fog: 0xd8b48c, fd: 0.0030, ex: 1.06, night: 0, cl: 0.9, cc: 0xffe0c4, cd: 0xc4a0a8 },
+  { h: 9.5,  top: 0x1f6ed2, hor: 0xd8ecf0, gnd: 0x7c8a5e, sun: 0xfff0cf, i: 2.35, amb: 0.94, fog: 0xcfe4e6, fd: 0.0022, ex: 1.06, night: 0, cl: 0.95, cc: 0xffffff, cd: 0xb9c6d4 },
+  { h: 13,   top: 0x1668cf, hor: 0xdcedf2, gnd: 0x86956a, sun: 0xfffaf0, i: 2.70, amb: 1.02, fog: 0xd4e8ea, fd: 0.0020, ex: 1.03, night: 0, cl: 1.0, cc: 0xffffff, cd: 0xbcc9d6 },
+  { h: 17.4, top: 0x2d76c4, hor: 0xf2d4a4, gnd: 0x7a7a52, sun: 0xffd79a, i: 2.15, amb: 0.88, fog: 0xdcc6a4, fd: 0.0024, ex: 1.10, night: 0, cl: 0.95, cc: 0xffe8cc, cd: 0xc0a8a4 },
+  { h: 19.3, top: 0x1d5289, hor: 0xf0a468, gnd: 0x5a5340, sun: 0xffa05c, i: 1.50, amb: 0.64, fog: 0xc89068, fd: 0.0030, ex: 1.14, night: 0, cl: 0.9, cc: 0xffc49a, cd: 0xa07884 },
+  { h: 20.6, top: 0x1e3960, hor: 0x94627a, gnd: 0x353a34, sun: 0xd07c66, i: 0.58, amb: 0.44, fog: 0x6e5464, fd: 0.0036, ex: 1.02, night: 0.42, cl: 0.8, cc: 0xa4808e, cd: 0x5a4c60 },
+  { h: 22,   top: 0x0d1c34, hor: 0x2b3550, gnd: 0x171d20, sun: 0xaebcd8, i: 0.14, amb: 0.34, fog: 0x1f2a36, fd: 0.0036, ex: 0.95, night: 1, cl: 0.6, cc: 0x44526a, cd: 0x28324a },
+  { h: 24,   top: 0x0a1830, hor: 0x1b2c44, gnd: 0x121a1c, sun: 0xa8c0e0, i: 0.10, amb: 0.32, fog: 0x16242e, fd: 0.0034, ex: 0.94, night: 1, cl: 0.5, cc: 0x3b4a60, cd: 0x243044 },
+];
+const _cA = new THREE.Color(), _cB = new THREE.Color();
+function skyAt(h) {
+  h = ((h % 24) + 24) % 24;
+  let i = 0;
+  while (i < SKY_KEYS.length - 2 && SKY_KEYS[i + 1].h <= h) i++;
+  const a = SKY_KEYS[i], b = SKY_KEYS[i + 1];
+  const t = clamp((h - a.h) / (b.h - a.h), 0, 1);
+  const mx = (ka, kb) => _cA.setHex(ka).lerp(_cB.setHex(kb), t).clone();
+  return {
+    top: mx(a.top, b.top), hor: mx(a.hor, b.hor), gnd: mx(a.gnd, b.gnd), sun: mx(a.sun, b.sun),
+    i: lerp(a.i, b.i, t), amb: lerp(a.amb, b.amb, t),
+    fog: mx(a.fog, b.fog), fd: lerp(a.fd, b.fd, t),
+    ex: lerp(a.ex, b.ex, t), night: lerp(a.night, b.night, t),
+    cl: lerp(a.cl, b.cl, t), cc: mx(a.cc, b.cc), cd: mx(a.cd, b.cd),
+  };
+}
+
+/* ============================================================
+   3 · weather
+============================================================ */
+const WEATHER = [
+  { id: "clear",    name: "clear",      fog: 1.00, light: 1.00, sat: 1.00, rain: 0, snow: 0, wet: 0,   wind: 0.30, cloud: 0.55, out: 1.00 },
+  { id: "cloud",    name: "high cloud", fog: 1.60, light: 0.62, sat: 0.86, rain: 0, snow: 0, wet: 0.1, wind: 0.50, cloud: 1.55, out: 0.88 },
+  { id: "rain",     name: "rain",       fog: 2.40, light: 0.36, sat: 0.74, rain: 1, snow: 0, wet: 1,   wind: 0.75, cloud: 2.10, out: 0.30 },
+  { id: "mist",     name: "valley mist",fog: 7.00, light: 0.50, sat: 0.62, rain: 0, snow: 0, wet: 0.5, wind: 0.14, cloud: 0.90, out: 0.52 },
+  { id: "snow",     name: "first snow", fog: 3.00, light: 0.66, sat: 0.70, rain: 0, snow: 1, wet: 0.3, wind: 0.38, cloud: 1.70, out: 0.58 },
+];
+const wx = { idx: 0, ...WEATHER[0], target: WEATHER[0] };
+function setWeather(i, quiet) {
+  i = ((i % WEATHER.length) + WEATHER.length) % WEATHER.length;
+  wx.idx = i; wx.target = WEATHER[i];
+  $("wxCap").textContent = WEATHER[i].name;
+  $("wxHand").setAttribute("transform", `rotate(${i * (300 / (WEATHER.length - 1)) - 150} 37 37)`);
+  if (!quiet) whisper({
+    clear: "The cloud breaks up. The whole valley goes gold at the edges.",
+    cloud: "High cloud slides over. The light goes soft and even.",
+    rain: "Rain. The wood starts ticking with it, and the trail goes dark and sweet.",
+    mist: "Mist comes up off the water and takes the far bank with it.",
+    snow: "First snow. Every sound in the valley gets one size smaller.",
+  }[WEATHER[i].id]);
+  audio.onMoodChange();
+}
+{
+  let g = "";
+  for (let i = 0; i < WEATHER.length; i++) {
+    const a = (i * (300 / (WEATHER.length - 1)) - 150) * Math.PI / 180;
+    g += `<line x1="${(37 + Math.sin(a) * 25).toFixed(1)}" y1="${(37 - Math.cos(a) * 25).toFixed(1)}" x2="${(37 + Math.sin(a) * 29).toFixed(1)}" y2="${(37 - Math.cos(a) * 29).toFixed(1)}" stroke="rgba(246,243,231,.35)" stroke-width="1"/>`;
+  }
+  $("wxTicks").innerHTML = g;
+}
+
+/* ============================================================
+   4 · the land — a glacial valley
+   Everything is built from one cross-section: a flat floor, then a wall
+   that steepens as it climbs. Meander the axis, carve a stream down the
+   middle, and let noise break up the walls into ribs and gullies.
+============================================================ */
+const WORLD = 1200, HALF = WORLD / 2;
+
+const VALLEY = {
+  // The floor is nearly flat on purpose. An earlier profile dropped 280m
+  // over the valley's length — a 29% ramp, which meant the ground ahead
+  // filled the entire frame and you never saw the sky or the peaks at all.
+  // All the height belongs in the walls and the headwall.
+  headY: 130,      // floor height at the head of the valley
+  mouthY: 25,      // and down at the mouth — a 9% grade, like a real one
+  wallRun: 460,    // how far out the wall takes to climb
+  wallH: 300,      // how far up it goes — the giants live in the backdrop
+  snowLine: 300,
+};
+/* the valley wanders rather than running straight */
+const axisAt = z => Math.sin(z * 0.0040) * 84 + Math.sin(z * 0.0011 + 1.2) * 46;
+const floorYAt = z => lerp(VALLEY.headY, VALLEY.mouthY, smooth(-HALF + 90, HALF - 160, z));
+const floorHalfAt = z => lerp(110, 240, smooth(-HALF, HALF, z));
+/* the stream braids a little either side of the axis */
+const streamXAt = z => axisAt(z) + Math.sin(z * 0.021) * 9 + Math.sin(z * 0.0071 + 2.1) * 15;
+const streamDist = (x, z) => Math.abs(x - streamXAt(z));
+const streamBedY = z => floorYAt(z) - 2.6;
+/* A braided stream is not a moat. Held at a constant 1.3m it was deeper than
+   you can wade everywhere along its length, which quietly cut the valley in
+   two — half the map was unreachable. It now shallows into fords. */
+const streamDepthAt = z => 0.40 + 0.56 * (0.5 + 0.5 * Math.sin(z * 0.019 + 0.7));
+const streamHalf = z => lerp(3.5, 11, smooth(-HALF, HALF, z)) * (0.72 + streamDepthAt(z) * 0.5);
+
+function heightRaw(x, z) {
+  const u = Math.abs(x - axisAt(z));
+  const fh = floorHalfAt(z), fy = floorYAt(z);
+
+  // the U: flat floor, then a wall that steepens with distance
+  const t = clamp((u - fh) / VALLEY.wallRun, 0, 1);
+  let h = fy + Math.pow(t, 1.75) * VALLEY.wallH;
+
+  // ribs and gullies, only on the walls — the floor stays a floor
+  const wall = smooth(0.02, 0.42, t);
+  h += (fbm(x * 0.0040 + 11, z * 0.0040 + 5, 5) - 0.5) * 235 * wall;
+  h += (fbm(x * 0.016, z * 0.016, 3) - 0.5) * 18 * (0.3 + wall);
+  h += (fbm(x * 0.048 + 2, z * 0.048 + 6, 3) - 0.5) * 7 * wall;
+  // vertical gullies scoring the walls
+  h -= Math.abs(Math.sin(z * 0.019 + x * 0.002)) * 46 * wall * smooth(0.12, 0.6, t);
+
+  // the headwall: the valley closes off in a cirque at the far end
+  const head = smooth(-HALF + 130, -HALF - 30, z);
+  h += head * head * 270;                                   // the cirque closes the valley off
+  h += (fbm(x * 0.013 + 31, z * 0.013 + 17, 4) - 0.5) * 90 * head;      // buttresses and couloirs
+
+  // gentle roll on the floor
+  h += (fbm(x * 0.0085 + 3, z * 0.0085 + 7, 3) - 0.5) * 11 * (1 - wall);
+
+  // the stream cuts its channel
+  h = lerp(h, streamBedY(z), smooth(streamHalf(z) + 22, streamHalf(z) + 1, streamDist(x, z)));
+
+  // Beyond the valley, a range that exists only to be looked at. A 1200m
+  // world cannot hold both a walkable floor and mountains far enough away
+  // to read as mountains, so the far ones are scenery.
+  const r = Math.max(Math.abs(x), Math.abs(z));
+  const far = smooth(1100, 2600, r);
+  if (far > 0) {
+    // Height and distance have to be sized together: for sky to sit above the
+    // skyline in a 52-degree frame the tallest thing in view needs a
+    // height-to-distance ratio under about 0.25. 750m starting 1.1km out.
+    let pk = 90 + fbm(x * 0.00060 + 61, z * 0.00060 + 29, 5) * 400;
+    const ridge = 1 - Math.abs(fbm(x * 0.0013 + 7, z * 0.0013 + 3, 4) * 2 - 1);
+    pk += ridge * ridge * 280;                    // sharpen the noise into aretes
+    h = lerp(h, Math.max(h, pk), far);
+  }
+
+  // somewhere flat to put the huts
+  const hm = smooth(64, 22, Math.hypot(x - HAMLET.x, z - HAMLET.z));
+  h = lerp(h, floorYAt(HAMLET.z) + 1.5, hm);
+  return h;
+}
+const HAMLET = { x: 40, z: 430, r: 40 };
+const TARN = { x: -168, z: -186, r: 40, y: 0 };   // y filled in once heights exist
+
+/* runtime queries hit a cached grid — heightRaw is far too heavy per frame */
+const HRES = 513, HSTEP = WORLD / (HRES - 1);
+const HGRID = new Float32Array(HRES * HRES);
+for (let j = 0; j < HRES; j++) for (let i = 0; i < HRES; i++)
+  HGRID[j * HRES + i] = heightRaw(-HALF + i * HSTEP, -HALF + j * HSTEP);
+
+function heightAt(x, z) {
+  const fx = clamp((x + HALF) / HSTEP, 0, HRES - 1.001);
+  const fz = clamp((z + HALF) / HSTEP, 0, HRES - 1.001);
+  const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j;
+  const a = HGRID[j * HRES + i],       b = HGRID[j * HRES + i + 1];
+  const c = HGRID[(j + 1) * HRES + i], d = HGRID[(j + 1) * HRES + i + 1];
+  return lerp(lerp(a, b, tx), lerp(c, d, tx), tz);
+}
+function slopeAt(x, z) {
+  const e = 2.4;
+  const dx = heightAt(x + e, z) - heightAt(x - e, z);
+  const dz = heightAt(x, z + e) - heightAt(x, z - e);
+  return Math.hypot(dx, dz) / (2 * e);
+}
+TARN.y = heightAt(TARN.x, TARN.z) + 3.0;
+
+/* snow lies high up, and anywhere shallow enough for it to settle */
+function snowAt(x, z) {
+  const h = heightAt(x, z), sl = slopeAt(x, z);
+  const alt = smooth(VALLEY.snowLine - 90, VALLEY.snowLine + 70, h);
+  const stick = 1 - smooth(0.95, 1.9, sl);           // it slides off the true cliffs
+  const drift = smooth(0.42, 0.62, fbm(x * 0.006 + 21, z * 0.006 + 9, 3));
+  return clamp(alt * stick * (0.55 + drift * 0.7), 0, 1);
+}
+
+function biomeAt(x, z) {
+  const h = heightAt(x, z), sl = slopeAt(x, z);
+  if (streamDist(x, z) < streamHalf(z) + 1.5 && h < floorYAt(z) + 6) return "stream";
+  if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.r) return "tarn";
+  if (snowAt(x, z) > 0.55) return "snow";
+  if (sl > 1.5) return "rock";
+  if (sl > 0.95) return "scree";
+  if (h > VALLEY.snowLine - 130) return "alp";
+  return "meadow";
+}
+
+/* the water surface over any point, or -Infinity for dry ground */
+function waterYAt(x, z) {
+  let y = -Infinity;
+  if (streamDist(x, z) < streamHalf(z)) y = Math.max(y, streamBedY(z) + streamDepthAt(z));
+  if (Math.hypot(x - TARN.x, z - TARN.z) < TARN.r) y = Math.max(y, TARN.y);
+  return y;
+}
+const waterDepth = (x, z) => waterYAt(x, z) - heightAt(x, z);
+
+/* One definition of "can I take this step?", shared by the player and by the
+   reachability test, so the map can be checked for places the rules quietly
+   wall off. Returns false, "steep" or "deep". */
+const MAX_GRADE = 1.9;
+const MAX_WADE = 0.7;
+function stepBlocked(ox, oz, nx, nz) {
+  const moved = Math.hypot(nx - ox, nz - oz);
+  if (moved < 1e-4) return false;
+  if ((heightAt(nx, nz) - heightAt(ox, oz)) / moved > MAX_GRADE) return "steep";
+  if (waterDepth(nx, nz) > MAX_WADE) return "deep";
+  return false;
+}
+
+/* the path up the valley, laid along the floor beside the water */
+const TRAILS = [{ name: "the valley path", pts: [] }, { name: "the west shelf", pts: [] }];
+for (let z = HALF - 90; z > -HALF + 120; z -= 60) {
+  TRAILS[0].pts.push([streamXAt(z) - 16 - Math.sin(z * 0.01) * 8, z]);
+}
+for (let z = 260; z > -240; z -= 70) {
+  TRAILS[1].pts.push([axisAt(z) - floorHalfAt(z) - 40 - Math.sin(z * 0.008) * 24, z]);
+}
+function trailDist(x, z) {
+  let best = Infinity;
+  for (const tr of TRAILS) {
+    for (let i = 0; i < tr.pts.length - 1; i++) {
+      const [ax, az] = tr.pts[i], [bx, bz] = tr.pts[i + 1];
+      const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz;
+      const t = clamp(L > 0 ? ((x - ax) * dx + (z - az) * dz) / L : 0, 0, 1);
+      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/* ============================================================
+   5 · the ground, painted
+   Colour is blended from height, slope and snow rather than switched on a
+   biome name, so the grass fades into scree and the scree into snowfield.
+============================================================ */
+function paintGround() {
+  const S = 1024, cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  const p = v => (v + HALF) / WORLD * S;
+  const px = u => u / WORLD * S;
+  const img = g.createImageData(S, S);
+  const D = img.data;
+
+  const MEADOW = [104, 174, 62], ALP = [78, 136, 60], SCREE = [146, 142, 130];
+  const ROCK = [104, 106, 100], SNOW = [240, 246, 252];
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+  for (let j = 0; j < S; j++) {
+    for (let i = 0; i < S; i++) {
+      const x = -HALF + (i / S) * WORLD, z = -HALF + (j / S) * WORLD;
+      const h = heightAt(x, z), sl = slopeAt(x, z), sn = snowAt(x, z);
+      let c = mix(MEADOW, ALP, smooth(90, 400, h));
+      c = mix(c, SCREE, smooth(0.78, 1.25, sl));
+      c = mix(c, ROCK, smooth(1.3, 1.9, sl));
+      c = mix(c, SNOW, smooth(0.24, 0.62, sn));
+      const m = (fbm(x * 0.07, z * 0.07, 3) - 0.5) * 24;
+      const k = (j * S + i) * 4;
+      D[k] = clamp(c[0] + m, 0, 255);
+      D[k + 1] = clamp(c[1] + m, 0, 255);
+      D[k + 2] = clamp(c[2] + m, 0, 255);
+      D[k + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+
+  // braided gravel either side of the stream
+  g.lineCap = "round"; g.lineJoin = "round";
+  g.strokeStyle = "rgba(178,176,164,.85)"; g.lineWidth = px(15);
+  g.beginPath();
+  for (let z = -HALF; z < HALF; z += 8) {
+    const x = streamXAt(z);
+    if (z === -HALF) g.moveTo(p(x), p(z)); else g.lineTo(p(x), p(z));
+  }
+  g.stroke();
+
+  // the path, worn into the grass
+  for (const pass of [{ w: 4.6, c: "rgba(150,132,96,.5)" }, { w: 2.4, c: "rgba(184,166,124,.92)" }]) {
+    g.strokeStyle = pass.c; g.lineWidth = px(pass.w);
+    for (const tr of TRAILS) {
+      if (tr.pts.length < 2) continue;
+      g.beginPath();
+      g.moveTo(p(tr.pts[0][0]), p(tr.pts[0][1]));
+      for (let i = 1; i < tr.pts.length; i++) {
+        const [ax, az] = tr.pts[i - 1], [bx, bz] = tr.pts[i];
+        g.quadraticCurveTo(p((ax + bx) / 2 + (rnd() - .5) * 10), p((az + bz) / 2 + (rnd() - .5) * 10), p(bx), p(bz));
+      }
+      g.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+const groundTex = paintGround();
+const groundMat = toon(0xffffff, { map: groundTex });
+const groundGeo = new THREE.PlaneGeometry(WORLD, WORLD, 380, 380);
+groundGeo.rotateX(-Math.PI / 2);
+{
+  const pos = groundGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, heightRaw(pos.getX(i), pos.getZ(i)));
+  groundGeo.computeVertexNormals();
+}
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.receiveShadow = true;
+scene.add(ground);
+
+/* The backdrop range: one big coarse sheet under the playable terrain,
+   sunk far enough in the middle that the detailed mesh always wins, and
+   coloured per-vertex by height and slope so it carries snow. */
+{
+  const FAR = 5200, SEG = 300;
+  const g = new THREE.PlaneGeometry(FAR, FAR, SEG, SEG);
+  g.rotateX(-Math.PI / 2);
+  const pos = g.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const GRASS = [0.30, 0.46, 0.20], ROCK = [0.40, 0.41, 0.39], SNOW = [0.94, 0.96, 0.99];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const r = Math.max(Math.abs(x), Math.abs(z));
+    let y = heightRaw(x, z);
+    y -= 120 * (1 - smooth(470, 615, r));      // hide it under the near terrain
+    pos.setY(i, y);
+    // slope from a pair of extra samples, cheap enough at this resolution
+    const e = 14;
+    const sl = Math.hypot(heightRaw(x + e, z) - y, heightRaw(x, z + e) - y) / e;
+    const snow = clamp(smooth(180, 430, y) * (1 - smooth(1.7, 3.0, sl)), 0, 1);
+    const rock = smooth(0.55, 1.1, sl);
+    let c = [
+      GRASS[0] + (ROCK[0] - GRASS[0]) * rock,
+      GRASS[1] + (ROCK[1] - GRASS[1]) * rock,
+      GRASS[2] + (ROCK[2] - GRASS[2]) * rock,
+    ];
+    c = [c[0] + (SNOW[0] - c[0]) * snow, c[1] + (SNOW[1] - c[1]) * snow, c[2] + (SNOW[2] - c[2]) * snow];
+    col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, toon(0xffffff, { vertexColors: true }));
+  m.renderOrder = -2;
+  scene.add(m);
+}
+
+/* ============================================================
+   6 · water — the stream, and a tarn on the shelf
+============================================================ */
+const waterMat = new THREE.MeshPhongMaterial({
+  color: 0x7fc0d8, shininess: 110, specular: 0xd8f4ff,
+  transparent: true, opacity: 0.82,
+});
+/* the stream follows its own bed downhill, so it needs a ribbon, not a plane */
+const riverMesh = (() => {
+  const verts = [], idx = [], uvs = [];
+  const N = 260;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const z = -HALF + 40 + t * (WORLD - 80);
+    const x = streamXAt(z), y = streamBedY(z) + streamDepthAt(z);
+    const x2 = streamXAt(z + 1), dx = x2 - x, dz = 1;
+    const L = Math.hypot(dx, dz);
+    const w = streamHalf(z);
+    verts.push(x - (dz / L) * w, y, z + (dx / L) * w);
+    verts.push(x + (dz / L) * w, y, z - (dx / L) * w);
+    uvs.push(0, t * 60, 1, t * 60);
+    if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, waterMat);
+  scene.add(m);
+  return m;
+})();
+const tarn = new THREE.Mesh(new THREE.CircleGeometry(TARN.r, 40), waterMat);
+tarn.geometry.rotateX(-Math.PI / 2);
+tarn.position.set(TARN.x, TARN.y, TARN.z);
+scene.add(tarn);
+
+/* ============================================================
+   7 · things that grow — sparse up here, and only where they can
+============================================================ */
+const COLLIDE = [];
+const RESTS = [];
+const DRINKS = [];
+const SMELLS = [];
+
+const treeGroup = new THREE.Group();
+scene.add(treeGroup);
+
+/* conifers only: below the treeline, off the cliffs, out of the water */
+function buildTrees() {
+  const spots = [];
+  for (let i = 0; i < 40000 && spots.length < 2600; i++) {
+    const x = rr(-HALF + 10, HALF - 10), z = rr(-HALF + 10, HALF - 10);
+    const h = heightAt(x, z);
+    if (h > VALLEY.snowLine - 110 || h < floorYAt(z) - 2) continue;   // treeline
+    if (slopeAt(x, z) > 0.85) continue;
+    if (waterDepth(x, z) > -0.5) continue;
+    if (snowAt(x, z) > 0.25) continue;
+    if (Math.hypot(x - HAMLET.x, z - HAMLET.z) < HAMLET.r) continue;
+    if (trailDist(x, z) < 4) continue;
+    // they cluster on the lower slopes, thinning as you climb
+    const band = smooth(VALLEY.snowLine - 90, VALLEY.snowLine - 300, h);
+    if (rnd() > band * 0.75 * smooth(0.28, 0.8, fbm(x * 0.004 + 4, z * 0.004 + 8, 3))) continue;
+    spots.push({ x, z });
+  }
+  const mk = (geo, mat, place) => {
+    const m = new THREE.InstancedMesh(geo, mat, spots.length);
+    m.castShadow = true; m.receiveShadow = true;
+    const o = new THREE.Object3D();
+    spots.forEach((sp, i) => { place(o, sp); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+    m.instanceMatrix.needsUpdate = true;
+    treeGroup.add(m);
+    return m;
+  };
+  const trunk = new THREE.CylinderGeometry(0.24, 0.46, 4.4, 5);
+  trunk.translate(0, 2.2, 0);
+  mk(trunk, toon(0x5a4433), (o, sp) => {
+    const sc = sp.scale = rr(0.85, 1.9);
+    o.position.set(sp.x, heightAt(sp.x, sp.z) - 0.3, sp.z);
+    o.rotation.set(0, rr(0, 6.3), 0);
+    o.scale.set(sc, sc, sc);
+  });
+  const cone = mergeGeometries([
+    (() => { const c = new THREE.ConeGeometry(3.1, 5.4, 7); c.translate(0, 2.7, 0); return c; })(),
+    (() => { const c = new THREE.ConeGeometry(2.4, 4.6, 7); c.translate(0, 5.8, 0); return c; })(),
+    (() => { const c = new THREE.ConeGeometry(1.5, 4.0, 7); c.translate(0, 8.8, 0); return c; })(),
+  ], false);
+  const pineMat = toon(0x35633f);
+  mk(cone, pineMat, (o, sp) => {
+    const sc = sp.scale;
+    o.position.set(sp.x, heightAt(sp.x, sp.z) + 2.2 * sc, sp.z);
+    o.rotation.set(0, rr(0, 6.3), 0);
+    o.scale.set(sc * rr(.8, 1.05), sc * rr(.95, 1.35), sc * rr(.8, 1.05));
+  });
+  for (const sp of spots) {
+    COLLIDE.push({ x: sp.x, z: sp.z, r: 0.9 });
+    if (rnd() < 0.2) SMELLS.push({ x: sp.x + rr(-2, 2), z: sp.z + rr(-2, 2), strong: true });
+  }
+  return { pineMat, crownMat: pineMat };
+}
+const { crownMat, pineMat } = buildTrees();
+
+/* grass — instanced cross-quads that lean on the wind */
+const windU = { value: 0.3 };
+const timeU = { value: 0 };
+function grassTexture() {
+  const S = 64, cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, S, S);
+  for (let i = 0; i < 8; i++) {
+    const x = 6 + rnd() * (S - 12);
+    g.strokeStyle = `rgba(${86 + rnd() * 42 | 0},${168 + rnd() * 54 | 0},${62 + rnd() * 34 | 0},1)`;
+    g.lineWidth = 1.6 + rnd() * 2;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(x, S);
+    g.quadraticCurveTo(x + (rnd() - .5) * 16, S * .5, x + (rnd() - .5) * 24, 5 + rnd() * 14);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const grassMat = new THREE.MeshToonMaterial({
+  map: grassTexture(), gradientMap: RAMP, transparent: true,
+  alphaTest: 0.36, side: THREE.DoubleSide, depthWrite: true,
+});
+grassMat.onBeforeCompile = sh => {
+  sh.uniforms.uTime = timeU;
+  sh.uniforms.uWind = windU;
+  sh.vertexShader = sh.vertexShader
+    .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uWind;")
+    .replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        float ph = instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17;
+      #else
+        float ph = 0.0;
+      #endif
+      float sway = sin(uTime * 1.7 + ph) + 0.4 * sin(uTime * 3.1 + ph * 1.7);
+      transformed.x += sway * uv.y * uv.y * (0.28 + uWind * 0.75);
+      transformed.z += cos(uTime * 1.3 + ph) * uv.y * uv.y * (0.14 + uWind * 0.35);
+    `);
+};
+const GRASS_N = 16000, GRASS_R = 56, GRASS_SP = 0.9;
+const grassMesh = (() => {
+  const blade = new THREE.PlaneGeometry(0.8, 0.8);
+  blade.translate(0, 0.4, 0);
+  const cross = mergeGeometries([blade, blade.clone().rotateY(Math.PI / 2)], false);
+  const im = new THREE.InstancedMesh(cross, grassMat, GRASS_N);
+  im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+  scene.add(im);
+  return im;
+})();
+let grassAnchor = null, grassCool = 0;
+const _go = new THREE.Object3D();
+function updateGrass(force) {
+  const px = player.pos.x, pz = player.pos.z;
+  if (!force && grassAnchor && Math.hypot(px - grassAnchor.x, pz - grassAnchor.z) < 6) return;
+  grassAnchor = { x: px, z: pz };
+  let n = 0;
+  const i0 = Math.floor((px - GRASS_R) / GRASS_SP), i1 = Math.ceil((px + GRASS_R) / GRASS_SP);
+  const j0 = Math.floor((pz - GRASS_R) / GRASS_SP), j1 = Math.ceil((pz + GRASS_R) / GRASS_SP);
+  const R2 = GRASS_R * GRASS_R;
+  for (let i = i0; i <= i1 && n < GRASS_N; i++) {
+    for (let j = j0; j <= j1 && n < GRASS_N; j++) {
+      const ha = hash2(i, j), hb = hash2(i + 9871, j - 4423), hc = hash2(i - 271, j + 733);
+      const x = i * GRASS_SP + (ha - 0.5) * GRASS_SP;
+      const z = j * GRASS_SP + (hb - 0.5) * GRASS_SP;
+      if ((x - px) ** 2 + (z - pz) ** 2 > R2) continue;
+      const y = heightAt(x, z);
+      if (slopeAt(x, z) > 0.75) continue;           // bare rock stays bare
+      if (snowAt(x, z) > 0.4) continue;             // and so does snow
+      if (waterDepth(x, z) > -0.3) continue;
+      if (hc > 0.94) continue;
+      _go.position.set(x, y - 0.06, z);
+      _go.rotation.set(0, ha * 6.28, 0);
+      const sc = 0.58 + hb * 0.46;
+      _go.scale.set(sc, sc * (0.72 + hc * 0.66), sc);
+      _go.updateMatrix();
+      grassMesh.setMatrixAt(n++, _go.matrix);
+    }
+  }
+  grassMesh.count = n;
+  grassMesh.instanceMatrix.needsUpdate = true;
+}
+
+/* boulders, scree, shrubs and alpine flowers */
+function scatter(count, test, build, mat, cast = true) {
+  const geos = [];
+  for (let i = 0; i < count * 12 && geos.length < count; i++) {
+    const x = rr(-HALF + 10, HALF - 10), z = rr(-HALF + 10, HALF - 10);
+    if (!test(x, z)) continue;
+    const g = build(x, z);
+    if (g) geos.push(g);
+  }
+  if (!geos.length) return;
+  const m = new THREE.Mesh(mergeGeometries(geos, false), mat);
+  m.castShadow = cast; m.receiveShadow = true;
+  scene.add(m);
+}
+const rockMat = toon(0x8e9088);
+
+// glacial erratics on the valley floor, like the reference
+scatter(420, (x, z) => slopeAt(x, z) < 1.1 && waterDepth(x, z) < -0.5 && rnd() < .6,
+  (x, z) => {
+    const sz = rr(0.7, 3.4);
+    const g = new THREE.IcosahedronGeometry(sz, 0);
+    g.scale(1, rr(.5, .85), rr(.8, 1.25));
+    g.rotateY(rr(0, 6.3)); g.rotateX(rr(-.25, .25));
+    g.translate(x, heightAt(x, z) + sz * 0.22, z);
+    COLLIDE.push({ x, z, r: sz * 0.8 });
+    if (sz > 2.2) RESTS.push({ x, z, name: "a sun-warmed boulder" });
+    return g;
+  }, rockMat);
+
+// scree: small stones gathered on the steeper ground
+scatter(1400, (x, z) => slopeAt(x, z) > 0.55 && slopeAt(x, z) < 1.3 && snowAt(x, z) < 0.4,
+  (x, z) => {
+    const parts = [];
+    for (let k = 0; k < 5; k++) {
+      const b = new THREE.IcosahedronGeometry(rr(0.18, 0.5), 0);
+      b.translate(rr(-1.4, 1.4), rr(0, .3), rr(-1.4, 1.4));
+      parts.push(b);
+    }
+    const g = mergeGeometries(parts, false);
+    g.translate(x, heightAt(x, z), z);
+    return g;
+  }, toon(0xa8a89c), false);
+
+// low alpine scrub
+scatter(1300, (x, z) => heightAt(x, z) < VALLEY.snowLine - 60 && slopeAt(x, z) < 0.9 && snowAt(x, z) < 0.3,
+  (x, z) => {
+    const parts = [];
+    for (let k = 0; k < 3; k++) {
+      const b = new THREE.IcosahedronGeometry(rr(0.5, 1.0), 0);
+      b.scale(1, 0.62, 1);
+      b.translate(rr(-.7, .7), rr(.3, .6), rr(-.7, .7));
+      parts.push(b);
+    }
+    const g = mergeGeometries(parts, false);
+    g.translate(x, heightAt(x, z), z);
+    return g;
+  }, toon(0x3f6b3a), false);
+
+// wildflowers: the yellows, whites and reds through the meadow grass
+for (const [col, n] of [[0xf2dc5c, 900], [0xffffff, 700], [0xe8663f, 380], [0xc79ae0, 300]]) {
+  scatter(n, (x, z) => heightAt(x, z) < VALLEY.snowLine - 140 && slopeAt(x, z) < 0.7 && snowAt(x, z) < 0.15,
+    (x, z) => {
+      const parts = [];
+      for (let k = 0; k < 4; k++) {
+        const f = new THREE.IcosahedronGeometry(0.17, 0);
+        f.translate(rr(-.9, .9), rr(0.35, 0.8), rr(-.9, .9));
+        parts.push(f);
+      }
+      const g = mergeGeometries(parts, false);
+      g.translate(x, heightAt(x, z), z);
+      return g;
+    }, toon(col), false);
+}
+
+/* drinking spots and scents along the water */
+for (let z = -HALF + 60; z < HALF - 60; z += 14) {
+  const x = streamXAt(z);
+  DRINKS.push({ x: x + rr(-streamHalf(z) - 4, streamHalf(z) + 4), z });
+  SMELLS.push({ x: x + rr(-16, 16), z: z + rr(-6, 6), strong: rnd() < .4 });
+}
+for (let i = 0; i < 22; i++) {
+  const a = rr(0, 6.3);
+  DRINKS.push({ x: TARN.x + Math.cos(a) * (TARN.r + 3), z: TARN.z + Math.sin(a) * (TARN.r + 3) });
+}
+for (let i = 0; i < 3000; i++) {
+  const x = rr(-HALF + 10, HALF - 10), z = rr(-HALF + 10, HALF - 10);
+  if (waterDepth(x, z) > -0.5 || slopeAt(x, z) > 1.1) continue;
+  SMELLS.push({ x, z, strong: trailDist(x, z) < 8 });
+}
+// places worth standing still in
+for (const [x, z, name] of [[streamXAt(-380) - 30, -380, "the head of the valley"],
+                            [TARN.x + TARN.r + 8, TARN.z, "the edge of the tarn"],
+                            [streamXAt(120) - 24, 120, "the bend in the stream"],
+                            [axisAt(-140) - 190, -140, "the west shelf"],
+                            [streamXAt(400) - 26, 400, "the last of the trees"]]) {
+  RESTS.push({ x, z, name });
+}
+
+/* ============================================================
+   8 · the hamlet at the trailhead
+============================================================ */
+/* Ink outlines as back-face hulls. The thickness is given in world units and
+   converted per-mesh, because a flat percentage scale makes a 0.08m ear
+   outline sub-pixel while a 3m roof gets a fat black band. */
+const outlineMat = new THREE.MeshBasicMaterial({ color: 0x2b3026, side: THREE.BackSide });
+function outline(mesh, thickness = 0.035) {
+  mesh.geometry.computeBoundingSphere();
+  const r = (mesh.geometry.boundingSphere && mesh.geometry.boundingSphere.radius) || 1;
+  const o = new THREE.Mesh(mesh.geometry, outlineMat);
+  o.scale.setScalar(1 + thickness / r);
+  mesh.add(o);
+  return mesh;
+}
+function cottage(wall, roof) {
+  const g = new THREE.Group();
+  const w = new THREE.Mesh(new THREE.BoxGeometry(7.5, 5, 6.5), toon(wall));
+  w.position.y = 2.5; w.castShadow = true; w.receiveShadow = true;
+  outline(w, 0.07);
+  const r = new THREE.Mesh(new THREE.ConeGeometry(6.6, 3.6, 4), toon(roof));
+  r.position.y = 6.6; r.rotation.y = Math.PI / 4; r.scale.set(1, 1, 0.86);
+  r.castShadow = true;
+  outline(r, 0.07);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 0.3), toon(0x6b4b32));
+  door.position.set(0, 1.3, 3.3);
+  const win = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.4, 0.25), toon(0xa8d8e0));
+  win.position.set(-2.4, 3.0, 3.32);
+  const win2 = win.clone(); win2.position.x = 2.4;
+  g.add(w, r, door, win, win2);
+  return g;
+}
+
+/* ============================================================
+   9 · faces — the anime part
+   Transparent overlays on a plane in front of the head, so one small
+   set of expressions serves every character regardless of skin tone.
+============================================================ */
+function faceTexture(draw) {
+  const S = 128, cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, S, S);
+  draw(g, S);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const INKC = "#2b2622";
+function eye(g, x, y, r, open = 1, happy = false) {
+  g.fillStyle = INKC;
+  if (happy) {                                   // ^ ^
+    g.lineWidth = r * 0.5; g.strokeStyle = INKC; g.lineCap = "round";
+    g.beginPath(); g.moveTo(x - r, y + r * .4); g.lineTo(x, y - r * .5); g.lineTo(x + r, y + r * .4); g.stroke();
+    return;
+  }
+  if (open < 0.15) {                             // blink
+    g.lineWidth = r * 0.42; g.strokeStyle = INKC; g.lineCap = "round";
+    g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.stroke();
+    return;
+  }
+  // an iris ring rather than a flat blob, or it reads as sunglasses at
+  // any real viewing distance
+  g.beginPath(); g.ellipse(x, y, r * 0.68, r * open, 0, 0, 7); g.fill();
+  g.fillStyle = "rgba(92,76,64,.85)";
+  g.beginPath(); g.ellipse(x, y + r * open * 0.16, r * 0.44, r * open * 0.62, 0, 0, 7); g.fill();
+  g.fillStyle = "rgba(255,255,255,.97)";         // the catchlight, big enough to survive downscaling
+  g.beginPath(); g.ellipse(x - r * 0.26, y - r * open * 0.36, r * 0.34, r * open * 0.40, 0, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(x + r * 0.28, y + r * open * 0.34, r * 0.16, r * open * 0.18, 0, 0, 7); g.fill();
+}
+function brow(g, x, y, r, tilt) {
+  g.strokeStyle = INKC; g.lineWidth = r * 0.32; g.lineCap = "round";
+  g.beginPath(); g.moveTo(x - r, y + tilt); g.lineTo(x + r, y - tilt); g.stroke();
+}
+function mouth(g, x, y, w, curve) {
+  g.strokeStyle = INKC; g.lineWidth = 3.4; g.lineCap = "round";
+  g.beginPath(); g.moveTo(x - w, y); g.quadraticCurveTo(x, y + curve, x + w, y); g.stroke();
+}
+function blush(g, x, y, r) {
+  g.fillStyle = "rgba(240,130,130,.30)";
+  g.beginPath(); g.ellipse(x, y, r, r * 0.55, 0, 0, 7); g.fill();
+}
+const FACES = {
+  calm:    faceTexture((g, S) => { eye(g, S * .34, S * .5, 11); eye(g, S * .66, S * .5, 11);
+                                   brow(g, S * .34, S * .34, 12, 1.5); brow(g, S * .66, S * .34, 12, -1.5);
+                                   mouth(g, S * .5, S * .70, 8, 5); }),
+  happy:   faceTexture((g, S) => { eye(g, S * .34, S * .5, 12, 1, true); eye(g, S * .66, S * .5, 12, 1, true);
+                                   mouth(g, S * .5, S * .68, 11, 12);
+                                   blush(g, S * .22, S * .60, 11); blush(g, S * .78, S * .60, 11); }),
+  blink:   faceTexture((g, S) => { eye(g, S * .34, S * .5, 11, 0); eye(g, S * .66, S * .5, 11, 0);
+                                   brow(g, S * .34, S * .34, 12, 1.5); brow(g, S * .66, S * .34, 12, -1.5);
+                                   mouth(g, S * .5, S * .70, 8, 5); }),
+  worried: faceTexture((g, S) => { eye(g, S * .34, S * .5, 12, 1.15); eye(g, S * .66, S * .5, 12, 1.15);
+                                   brow(g, S * .33, S * .30, 12, -4); brow(g, S * .67, S * .30, 12, 4);
+                                   mouth(g, S * .5, S * .74, 7, -5); }),
+  sleepy:  faceTexture((g, S) => { eye(g, S * .34, S * .52, 11, 0.35); eye(g, S * .66, S * .52, 11, 0.35);
+                                   brow(g, S * .34, S * .34, 11, 0); brow(g, S * .66, S * .34, 11, 0);
+                                   mouth(g, S * .5, S * .72, 6, 3); }),
+  wow:     faceTexture((g, S) => { eye(g, S * .34, S * .49, 14, 1.25); eye(g, S * .66, S * .49, 14, 1.25);
+                                   brow(g, S * .33, S * .27, 12, 2.5); brow(g, S * .67, S * .27, 12, -2.5);
+                                   g.strokeStyle = INKC; g.lineWidth = 3.4;
+                                   g.beginPath(); g.ellipse(S * .5, S * .72, 6, 7, 0, 0, 7); g.stroke(); }),
+};
+/* dogs get their own, simpler set */
+const DOGFACES = {
+  calm:  faceTexture((g, S) => { eye(g, S * .30, S * .46, 10); eye(g, S * .70, S * .46, 10); }),
+  happy: faceTexture((g, S) => { eye(g, S * .30, S * .46, 11, 1, true); eye(g, S * .70, S * .46, 11, 1, true); }),
+  blink: faceTexture((g, S) => { eye(g, S * .30, S * .46, 10, 0); eye(g, S * .70, S * .46, 10, 0); }),
+  wary:  faceTexture((g, S) => { eye(g, S * .30, S * .48, 11, 1.2); eye(g, S * .70, S * .48, 11, 1.2);
+                                 brow(g, S * .29, S * .28, 10, -3.5); brow(g, S * .71, S * .28, 10, 3.5); }),
+  sleepy:faceTexture((g, S) => { eye(g, S * .30, S * .48, 10, 0.3); eye(g, S * .70, S * .48, 10, 0.3); }),
+};
+
+function facePlane(size, set) {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, size),
+    new THREE.MeshBasicMaterial({ map: set.calm, transparent: true, depthWrite: false, toneMapped: false })
+  );
+  m.renderOrder = 3;
+  return m;
+}
+
+/* ============================================================
+   10 · bodies — anime proportions, big heads, clean silhouettes
+============================================================ */
+const SKIN = [0xffe0c4, 0xf2c9a0, 0xd8a071, 0xb07a4e, 0x8a5a33, 0x6b4327];
+const HAIR = [0x2b221c, 0x4a3423, 0x6b5644, 0xcfc3ae, 0x8a3a3a, 0x35405c, 0x1a1a1e];
+
+function person(shirtC, pantC, skinC, hairC) {
+  const g = new THREE.Group();
+  const skinM = toon(skinC), shirtM = toon(shirtC), pantM = toon(pantC), hairM = toon(hairC);
+  const add = (geo, mat, x, y, z, out) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.castShadow = true;
+    if (out) outline(m, out);
+    g.add(m); return m;
+  };
+  const legL = add(new THREE.CapsuleGeometry(0.13, 0.5, 3, 8), pantM, -0.15, 0.72, 0, 0.03);
+  const legR = add(new THREE.CapsuleGeometry(0.13, 0.5, 3, 8), pantM, 0.15, 0.72, 0, 0.03);
+  legL.geometry.translate(0, -0.25, 0); legR.geometry.translate(0, -0.25, 0);
+  legL.position.y = 0.97; legR.position.y = 0.97;
+
+  const torso = add(new THREE.CapsuleGeometry(0.24, 0.40, 3, 10), shirtM, 0, 1.24, 0, 0.035);
+  torso.scale.set(1.16, 1, 0.84);
+  const armL = add(new THREE.CapsuleGeometry(0.085, 0.44, 3, 7), shirtM, -0.30, 1.52, 0, 0.026);
+  const armR = add(new THREE.CapsuleGeometry(0.085, 0.44, 3, 7), shirtM, 0.30, 1.52, 0, 0.026);
+  armL.geometry.translate(0, -0.22, 0); armR.geometry.translate(0, -0.22, 0);
+
+  // the head is deliberately oversized — that is most of the read
+  const head = add(new THREE.SphereGeometry(0.27, 20, 16), skinM, 0, 1.86, 0, 0.038);
+  head.scale.set(1, 1.06, 0.96);
+  const hair = add(new THREE.SphereGeometry(0.285, 20, 14, 0, 6.3, 0, 1.75), hairM, 0, 1.88, 0, 0.030);
+  hair.scale.set(1.02, 1.04, 1.0);
+
+  // the head is scaled (1, 1.06, 0.96), so a child at z=0.262 lands *inside*
+  // the sphere. Clear the surface and undo the parent's squash.
+  const face = facePlane(0.42, FACES);
+  head.add(face);
+  face.position.set(0, -0.028, 0.30);
+  face.scale.set(1, 1 / 1.06, 1);
+
+  g.userData = { legL, legR, armL, armR, head, face, phase: rr(0, 6.28), blink: rr(1, 5), expr: "calm" };
+  return g;
+}
+function setExpr(g, name, set = FACES) {
+  const u = g.userData;
+  if (!u.face || u.expr === name || !set[name]) return;
+  u.expr = name;
+  u.face.material.map = set[name];
+  u.face.material.needsUpdate = true;
+}
+
+function dogBody(coat, accent, size) {
+  const g = new THREE.Group();
+  const C = toon(coat), A = toon(accent);
+  const add = (geo, mat, x, y, z, out) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.castShadow = true;
+    if (out) outline(m, out);
+    g.add(m); return m;
+  };
+  // A deep body on short legs reads as a seal lying down. Standing height
+  // has to be roughly twice the body radius, or the animal has no daylight
+  // under it and never looks like it is on its feet.
+  const body = add(new THREE.CapsuleGeometry(0.175, 0.50, 4, 12), C, 0, 0.58, 0, 0.030);
+  body.rotation.x = Math.PI / 2;
+  add(new THREE.SphereGeometry(0.185, 12, 10), C, 0, 0.58, 0.28);
+  const neck = add(new THREE.CapsuleGeometry(0.098, 0.16, 3, 8), C, 0, 0.70, 0.36);
+  neck.rotation.x = 0.7;
+
+  const head = add(new THREE.SphereGeometry(0.196, 18, 14), C, 0, 0.86, 0.47, 0.028);
+  head.scale.set(1, 0.95, 1.05);
+  const snout = add(new THREE.CapsuleGeometry(0.068, 0.10, 3, 8), A, 0, 0.815, 0.655);
+  snout.rotation.x = Math.PI / 2;
+  add(new THREE.SphereGeometry(0.042, 8, 6), toon(0x241d1a), 0, 0.822, 0.725);
+  const earL = add(new THREE.CapsuleGeometry(0.046, 0.13, 3, 7), A, -0.132, 0.99, 0.42, 0.018);
+  const earR = add(new THREE.CapsuleGeometry(0.046, 0.13, 3, 7), A, 0.132, 0.99, 0.42, 0.018);
+  earL.rotation.z = 0.4; earR.rotation.z = -0.4;
+  const tail = add(new THREE.CapsuleGeometry(0.042, 0.26, 3, 7), C, 0, 0.66, -0.36, 0.018);
+  tail.geometry.translate(0, 0.13, 0); tail.rotation.x = -0.9;
+
+  const legs = [];
+  for (const [x, z] of [[-0.135, 0.23], [0.135, 0.23], [-0.135, -0.21], [0.135, -0.21]]) {
+    // long enough to reach the ground from the raised body
+    const l = add(new THREE.CapsuleGeometry(0.052, 0.44, 3, 7), A, x, 0.58, z, 0.018);
+    l.geometry.translate(0, -0.272, 0);
+    legs.push(l);
+  }
+  const collar = add(new THREE.TorusGeometry(0.118, 0.026, 6, 14), toon(0xc4553f), 0, 0.735, 0.375);
+  collar.rotation.x = 0.7;
+
+  const face = facePlane(0.32, DOGFACES);
+  head.add(face);
+  face.position.set(0, 0.015, 0.235);
+  face.scale.set(1, 1 / 0.95, 1);
+
+  g.scale.setScalar(size);
+  g.userData = { legs, tail, head, face, ears: [earL, earR], phase: rr(0, 6.28), blink: rr(1, 5), expr: "calm" };
+  return g;
+}
+
+/* ============================================================
+   11 · player
+============================================================ */
+const player = {
+  pos: V3(HAMLET.x + 10, 0, HAMLET.z + 12), yaw: 0, vel: V3(), speed: 0,
+  g: person(0x5c8f7a, 0x3d4652, SKIN[1], HAIR[1]), bob: 0,
+};
+scene.add(player.g);
+const cam = { yaw: 0.5, pitch: -0.10, dist: 12, tYaw: 0.5, tPitch: -0.10, tDist: 12 };
+
+const keys = {};
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (keys[k]) { if (k === " ") e.preventDefault(); return; }
+  keys[k] = true;
+  if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
+  onKey(k);
+});
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+
+let drag = null;
+canvas.addEventListener("pointerdown", e => {
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  canvas.classList.add("dragging");
+  canvas.setPointerCapture(e.pointerId);
+  audio.wake();
+});
+addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  cam.tYaw -= (e.clientX - drag.x) * 0.0075;
+  cam.tPitch = clamp(cam.tPitch + (e.clientY - drag.y) * 0.0048, -0.55, 0.95);
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+addEventListener("pointerup", e => { if (drag && e.pointerId === drag.id) { drag = null; canvas.classList.remove("dragging"); } });
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (photo.on) photo.fov = clamp(photo.fov + Math.sign(e.deltaY) * 3, 18, 78);
+  else cam.tDist = clamp(cam.tDist + Math.sign(e.deltaY) * 1.2, 3.4, 26);
+}, { passive: false });
+
+let stick = null;
+$("touch").addEventListener("pointerdown", e => { stick = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: 0, y: 0 }; });
+addEventListener("pointermove", e => {
+  if (stick && e.pointerId === stick.id) {
+    stick.x = clamp((e.clientX - stick.sx) / 55, -1, 1);
+    stick.y = clamp((e.clientY - stick.sy) / 55, -1, 1);
+  }
+});
+addEventListener("pointerup", e => { if (stick && e.pointerId === stick.id) stick = null; });
+if ("ontouchstart" in window) $("touch").style.display = "block";
+
+/* ============================================================
+   12 · dogs and their people
+============================================================ */
+const ARCH = {
+  rescue:  { label: "anxious rescue", size: 1.00, pace: 2.40, pull: 0.85, curiosity: 0.55, anxiety: 1.0, stamina: 0.75, sniff: 1.0, leash: 3.9 },
+  old:     { label: "old boy",        size: 1.08, pace: 1.75, pull: 0.35, curiosity: 0.70, anxiety: 0.25, stamina: 0.35, sniff: 1.5, leash: 3.5 },
+  puppy:   { label: "puppy",          size: 0.74, pace: 3.00, pull: 1.10, curiosity: 1.60, anxiety: 0.40, stamina: 0.55, sniff: 1.2, leash: 4.3 },
+  escape:  { label: "escape artist",  size: 1.14, pace: 3.30, pull: 1.70, curiosity: 1.20, anxiety: 0.30, stamina: 1.00, sniff: 0.8, leash: 4.7 },
+  regular: { label: "the regular",    size: 1.02, pace: 2.40, pull: 0.60, curiosity: 0.90, anxiety: 0.20, stamina: 0.90, sniff: 1.0, leash: 4.0 },
+};
+
+const CLIENTS = [
+  { id: "yuki", name: "Yuki", dog: "Mochi", type: "puppy", coat: 0xf0e4d0, accent: 0xd8c4a4,
+    greet: ["Mochi has been at the gate since the light came up. She heard your boots on the gravel.",
+            "Take her to the long grass. She thinks the whole meadow is hers."],
+    warm: ["She came back muddy to the shoulders and asleep on her feet. Perfect.",
+           "You let her be a dog today. Thank you."],
+    cool: ["Thank you. She'll go straight to her basket now."] },
+  { id: "ren", name: "Ren", dog: "Kuma", type: "old", coat: 0xa89a86, accent: 0x7d7263,
+    greet: ["He's slow off the step these days. Let him set the pace and he'll go all afternoon.",
+            "There's a flat rock up by the bend he likes. He'll stop there whether you plan to or not."],
+    warm: ["He took the long way. He only does that when he's happy.",
+           "You waited for him. Not everyone does."],
+    cool: ["Good. He's tired — the right kind, I hope."] },
+  { id: "aoi", name: "Aoi", dog: "Shio", type: "rescue",
+    coat: 0x8f9aa4, accent: 0x6a737c,
+    greet: ["She's behind the door. Crouch down and don't reach — she'll come out when she's ready.",
+            "If something startles her she'll plant her feet. Just wait it out with her. Please don't pull."],
+    warm: ["She walked in with her tail up. Do you know how long I've waited to see that?",
+           "She trusts you. That's not a small thing with her."],
+    cool: ["She's alright? Good. Some days are just heavy for her."] },
+  { id: "haru", name: "Haru", dog: "Sora", type: "escape", coat: 0x4a4640, accent: 0x2e2b27,
+    greet: ["He's already got the lead in his mouth. He knows.",
+            "Hold him firm along the water — he's convinced he can catch a heron."],
+    warm: ["No herons lost. You've got a good hand with him.",
+           "He listens to you. He doesn't listen to me."],
+    cool: ["All four legs accounted for. That's a win with Sora."] },
+  { id: "mina", name: "Mina", dog: "Anzu", type: "regular", coat: 0xc9a06a, accent: 0x9a7346,
+    greet: ["Anzu, look who it is.", "Nowhere in particular. Just out. She likes the wood in the morning."],
+    warm: ["She's got that pleased look about her. You two get on.", "Same time tomorrow? She'd like that."],
+    cool: ["Thank you. Mind the stones on the way down."] },
+];
+
+/* place the cottages around the hamlet green */
+CLIENTS.forEach((c, i) => {
+  const a = (i / CLIENTS.length) * Math.PI * 2 + 0.4;
+  const rad = 26;
+  const x = HAMLET.x + Math.cos(a) * rad, z = HAMLET.z + Math.sin(a) * rad;
+  const y = heightAt(x, z);
+  const m = cottage(pick([0xf0e6d4, 0xe8dcc4, 0xdcd0bc]), pick([0x8a5a48, 0x5f6b7a, 0x6a7050]));
+  m.position.set(x, y, z);
+  m.rotation.y = -a + Math.PI / 2;
+  scene.add(m);
+  // The cottage collider has to sit *inside* the doorstep, or you get shoved
+  // out of your own interaction radius and the walk can never be handed back.
+  COLLIDE.push({ x, z, r: 4.9 });
+  c.door = { x: x + Math.cos(a) * 6.4, z: z + Math.sin(a) * 6.4 };
+
+  // a lantern by the door, so you can find it without a marker
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 6), toon(0x4a4038));
+  post.position.set(c.door.x, y + 1.2, c.door.z);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.5),
+    new THREE.MeshBasicMaterial({ color: 0xffd79a, toneMapped: false }));
+  lamp.position.set(c.door.x, y + 2.6, c.door.z);
+  scene.add(post, lamp);
+  c.lamp = lamp;
+});
+
+/* ============================================================
+   13 · leash + dog simulation
+============================================================ */
+const walk = {
+  client: null, dog: null, active: false,
+  dist: 0, sniffs: 0, drinks: 0, rests: 0, greets: 0, photos: 0, wild: 0, t: 0,
+  places: new Set(),
+};
+function makeDog(client) {
+  const a = ARCH[client.type];
+  const g = dogBody(client.coat, client.accent, a.size);
+  scene.add(g);
+  return {
+    name: client.dog, arch: a, g,
+    pos: V3(client.door.x + rr(-1, 1), 0, client.door.z + rr(-1, 1)),
+    vel: V3(), yaw: 0, gait: 0, wag: rr(0, 6),
+    state: "heel", stateT: 0, target: null,
+    energy: 1, water: 1, calm: 1 - a.anxiety * 0.1,
+    tension: 0, hold: 0,
+    gesture: null, gestureT: 0, gestureLen: 1, voiceT: rr(4, 10), lookT: 0,
+  };
+}
+function nearest(list, x, z, max) {
+  let best = null, bd = max * max;
+  for (const p of list) {
+    const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+const holdKey = () => !!keys[" "];
+
+/* ---------- how a dog answers you: gestures, not dialogue ----------
+   A gesture is a short-lived pose that layers on top of the walk cycle, so
+   the animal can wag, tilt, bow, shake off or drop into a sit without any
+   of it fighting the locomotion. */
+function gesture(d, name, dur) {
+  // never interrupt a settle with something smaller
+  if (d.gesture === "lie" && d.gestureT > 0 && name !== "lie") return;
+  d.gesture = name; d.gestureT = dur; d.gestureLen = dur;
+}
+function dogSpeak(d, force) {
+  const a = d.arch;
+  const deep = a.size > 1.05;
+  if (d.calm < 0.45) {                       // uneasy: a thin whine, looking back at you
+    audio.whine(deep); gesture(d, "tilt", 1.6);
+  } else if (d.energy < 0.32) {              // tired: panting
+    audio.pant(deep); gesture(d, "sit", 2.4);
+  } else if (d.state === "sniff") {
+    audio.snuffle();
+  } else if (force === "greet" || (d.calm > 0.8 && rnd() < 0.4)) {
+    audio.bark(deep); gesture(d, "bow", 1.5);
+  } else if (rnd() < 0.5) {
+    audio.huff(deep); gesture(d, "wag", 1.6);
+  } else {
+    audio.snuffle();
+  }
+}
+
+/* things that spook a nervous dog out here: the loud water, and deer breaking cover */
+const STARTLES = [];
+for (let z = -HALF + 160; z < HALF - 200; z += 130) {
+  STARTLES.push({ x: streamXAt(z), z, r: 17 });      // where the water runs loud
+}
+
+function moveOn(p, r) {
+  for (const c of COLLIDE) {
+    const dx = p.x - c.x, dz = p.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (d < c.r + r && d > 1e-4) {
+      p.x = c.x + dx / d * (c.r + r);
+      p.z = c.z + dz / d * (c.r + r);
+    }
+  }
+  p.x = clamp(p.x, -HALF + 8, HALF - 8);
+  p.z = clamp(p.z, -HALF + 8, HALF - 8);
+}
+
+function updateDog(d, dt) {
+  const a = d.arch;
+  d.stateT -= dt;
+  const px = player.pos.x, pz = player.pos.z;
+  const toP = Math.hypot(px - d.pos.x, pz - d.pos.z);
+
+  const hot = wx.id === "clear" && time.h > 10 && time.h < 17 ? 1.7 : 1;
+  const moving = d.vel.length() > 0.4;
+  d.water = clamp(d.water - dt * 0.0022 * hot * (moving ? 1.4 : 0.6), 0, 1);
+  d.energy = clamp(d.energy - dt * 0.0028 / a.stamina * (moving ? 1.3 : 0.15), 0, 1);
+
+  const st = nearest(STARTLES, d.pos.x, d.pos.z, 22);
+  let scared = 0;
+  if (st) scared = clamp(1 - Math.hypot(st.x - d.pos.x, st.z - d.pos.z) / st.r, 0, 1) * a.anxiety;
+  // a deer breaking cover nearby is the real fright out here
+  if (d._spook > 0) { scared = Math.max(scared, d._spook * a.anxiety); d._spook -= dt * 0.5; }
+
+  const reassuring = holdKey() && toP < 2.0;
+  if (reassuring && d.calm < 0.75 && d.gestureT <= 0 && rnd() < 0.02) gesture(d, "tilt", 1.3);
+  d.calm = clamp(d.calm + dt * (reassuring ? 0.30 : 0.055) - dt * scared * 0.34, 0, 1);
+  if (d.tension > 0.75) d.calm = clamp(d.calm - dt * 0.11, 0, 1);
+
+  if (d.stateT <= 0) {
+    const roll = rnd();
+    if (scared > 0.45 && d.calm < 0.6) {
+      d.state = "freeze"; d.stateT = rr(2, 4); d.target = null;
+      if (!d._saidFreeze) { d._saidFreeze = 1; whisper(`${d.name} plants their feet. Wait with them — don't pull.`); }
+    } else if (d.energy < 0.22) {
+      d.state = "flag"; d.stateT = rr(3, 6);
+      whisperOnce("tired", `${d.name} is flagging. A log or a flat rock would be kind.`);
+    } else if (d.water < 0.3 && nearest(DRINKS, d.pos.x, d.pos.z, 26)) {
+      d.state = "pull"; d.target = nearest(DRINKS, d.pos.x, d.pos.z, 26); d.stateT = rr(2, 4);
+      whisperOnce("thirsty", `${d.name} has the water in their nose. Let them lead.`);
+    } else if (roll < 0.30 * a.sniff) {
+      const s = nearest(SMELLS, d.pos.x, d.pos.z, a.leash * 1.9) || { x: d.pos.x + rr(-1, 1), z: d.pos.z + rr(-1, 1) };
+      d.state = "sniff"; d.target = s; d.stateT = rr(1.6, 4.2) * a.sniff;
+    } else if (roll < 0.30 * a.sniff + 0.24 * a.curiosity) {
+      let best = null, bs = -Infinity;
+      const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+      for (const s of SMELLS) {
+        const sx = s.x - px, sz = s.z - pz, dp = Math.hypot(sx, sz);
+        if (dp < a.leash * 1.15 || dp > 26) continue;
+        const ahead = (sx * fx + sz * fz) / dp;
+        const score = dp * 0.06 + ahead * 1.2 + (s.strong ? 1.4 : 0);
+        if (score > bs) { bs = score; best = s; }
+      }
+      if (best) { d.state = "pull"; d.target = best; d.stateT = rr(1.8, 4.0); }
+      else { d.state = "heel"; d.stateT = rr(1.2, 2.6); }
+    } else { d.state = "heel"; d.stateT = rr(1.4, 3.4); }
+  }
+  if (d.state !== "freeze") d._saidFreeze = 0;
+
+  let desired = null, speed = a.pace;
+  const heelAng = player.yaw + 2.4;
+  const heelPt = V3(px + Math.sin(heelAng) * 1.5, 0, pz + Math.cos(heelAng) * 1.5);
+  switch (d.state) {
+    case "heel":   desired = heelPt; speed = clamp(player.speed * 1.12, a.pace * 0.3, a.pace * 1.5); break;
+    case "sniff":  desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = 0.55; break;
+    case "pull":   desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = a.pace * 1.25 * a.pull; break;
+    case "freeze": desired = V3(d.pos.x, 0, d.pos.z); speed = 0; break;
+    case "flag":   desired = heelPt; speed = a.pace * 0.55; break;
+    case "drink":  desired = d.target ? V3(d.target.x, 0, d.target.z) : heelPt; speed = 0.9; break;
+    case "rest":   desired = V3(d.pos.x, 0, d.pos.z); speed = 0; break;
+  }
+
+  const dx = desired.x - d.pos.x, dz = desired.z - d.pos.z;
+  const dl = Math.hypot(dx, dz) || 1;
+  const arrive = clamp(dl / 1.5, 0, 1);
+  const heldBack = holdKey() ? 0.42 : 1;
+  d.vel.x = damp(d.vel.x, dx / dl * speed * arrive * heldBack, 8, dt);
+  d.vel.z = damp(d.vel.z, dz / dl * speed * arrive * heldBack, 8, dt);
+  const dox = d.pos.x, doz = d.pos.z;
+  let dnx = dox + d.vel.x * dt, dnz = doz + d.vel.z * dt;
+  if (waterDepth(dnx, dnz) > 1.0) {           // dogs wade deeper than you do
+    if (waterDepth(dnx, doz) <= 1.0) dnz = doz;
+    else if (waterDepth(dox, dnz) <= 1.0) dnx = dox;
+    else { dnx = dox; dnz = doz; }
+  }
+  d.pos.x = dnx; d.pos.z = dnz;
+  moveOn(d.pos, 0.4);
+
+  /* the leash: tension read from what the dog wants, not from the
+     residual overshoot, which the constraint zeroes every frame */
+  const L = a.leash;
+  const lx = d.pos.x - px, lz = d.pos.z - pz;
+  const ld = Math.hypot(lx, lz) || 1e-4;
+  const ux = lx / ld, uz = lz / ld;
+  const outward = d.vel.x * ux + d.vel.z * uz;
+  const strain = clamp((ld - L * 0.72) / (L * 0.28), 0, 1);
+  d.tension = damp(d.tension, clamp(strain * (0.45 + clamp(outward / (a.pace * 1.4), 0, 1) * 0.85), 0, 1), 6, dt);
+  if (ld > L) {
+    const over = ld - L;
+    const grip = holdKey() ? 0.88 : 0.52;
+    d.pos.x -= ux * over * grip;
+    d.pos.z -= uz * over * grip;
+    const tow = over * (1 - grip) * (0.6 + a.pull);
+    player.pos.x += ux * tow;
+    player.pos.z += uz * tow;
+    moveOn(player.pos, 0.4);
+    d.tension = Math.max(d.tension, clamp(0.55 + outward * 0.35, 0, 1));
+    if (holdKey()) d.vel.multiplyScalar(0.7);
+  }
+  if (holdKey()) d.hold += dt; else d.hold = 0;
+
+  if (d.state === "sniff" && d.vel.length() < 0.25 && player.speed < 0.5) {
+    d._sniffT = (d._sniffT || 0) + dt;
+    if (d._sniffT > 1.6) { d._sniffT = 0; walk.sniffs++; rep.add(0.12); }
+  } else d._sniffT = 0;
+
+  // the dog speaks up on its own schedule — more often when it is unsettled
+  d.gestureT -= dt;
+  d.voiceT -= dt;
+  if (d.voiceT <= 0) {
+    d.voiceT = rr(7, 18) * (d.calm > 0.7 ? 1.5 : 0.75);
+    dogSpeak(d);
+  }
+
+  const sp = d.vel.length();
+  if (sp > 0.15) d.yaw = damp(d.yaw, Math.atan2(d.vel.x, d.vel.z), 9, dt);
+  d.gait += dt * (2.2 + sp * 3.4);
+  d.wag += dt * (3 + d.calm * 7 + (d.gesture === "wag" && d.gestureT > 0 ? 16 : 0));
+
+  const u = d.g.userData;
+  const s = Math.sin(d.gait) * clamp(sp * 0.5, 0.05, 0.55);
+
+  // gesture pose, layered on top of the walk
+  let tailAmp = 0.15 + d.calm * 0.45, headTilt = 0, headPitch = 0;
+  let bodyPitch = 0, bodyRoll = 0, drop = 0, hop = 0;
+  if (d.gestureT > 0) {
+    const k = clamp(d.gestureT / d.gestureLen, 0, 1);      // 1 at the start, 0 at the end
+    const ease = Math.sin(k * Math.PI);                    // in and back out
+    switch (d.gesture) {
+      case "wag":   tailAmp = 1.15; hop = Math.abs(Math.sin(now * 11)) * 0.05 * ease; break;
+      case "tilt":  headTilt = 0.55 * ease; break;
+      case "shake": bodyRoll = Math.sin(now * 30) * 0.42 * ease; tailAmp = 0.8; break;
+      case "bow":   bodyPitch = 0.55 * ease; tailAmp = 1.0; break;
+      case "hop":   hop = Math.abs(Math.sin(now * 9)) * 0.3 * ease; tailAmp = 1.1; break;
+      case "sit":   drop = 0.16 * ease; bodyPitch = -0.30 * ease; break;
+      case "lie":   drop = 0.30 * ease; bodyPitch = -0.06 * ease; tailAmp = 0.3; break;
+    }
+  }
+  if (d.state === "rest") { drop = Math.max(drop, 0.26); bodyPitch = -0.05; }
+
+  d.g.position.set(d.pos.x, heightAt(d.pos.x, d.pos.z) - drop * d.arch.size + hop, d.pos.z);
+  d.g.rotation.set(bodyPitch, d.yaw, bodyRoll);
+  const legFold = drop > 0.02 ? 0 : 1;                     // legs stop cycling once it settles
+  u.legs.forEach((l, i) => l.rotation.x = (i % 2 ? s : -s) * (i < 2 ? 1 : -1) * legFold);
+  u.tail.rotation.z = Math.sin(d.wag) * tailAmp;
+  u.tail.rotation.x = -0.9 + (1 - d.calm) * 0.9;
+  u.head.position.y = 0.86 - (d.state === "sniff" ? 0.22 : 0);
+  u.head.rotation.set((d.state === "sniff" ? 0.55 : 0) + headPitch, 0, headTilt);
+  u.ears.forEach(e => e.rotation.x = (1 - d.calm) * -0.5);
+
+  // the face carries the state, so you can read the dog without a meter
+  u.blink -= dt;
+  const expr = u.blink < 0 ? "blink"
+    : d.state === "freeze" || d.calm < 0.45 ? "wary"
+    : d.state === "flag" || d.energy < 0.3 ? "sleepy"
+    : d.calm > 0.85 && sp > 0.5 ? "happy" : "calm";
+  setExpr(d.g, expr, DOGFACES);
+  if (u.blink < -0.13) u.blink = rr(2, 6);
+}
+
+/* ============================================================
+   14 · wildlife
+============================================================ */
+const deer = [];
+for (let i = 0; i < 9; i++) {
+  const g = dogBody(0xb08a5e, 0x8a6a44, 1.35);
+  // strip the dog face; deer read better blank at distance
+  g.userData.face.visible = false;
+  let x, z, tries = 0;
+  do { x = rr(-HALF + 60, HALF - 60); z = rr(-HALF + 60, HALF - 60); tries++; }
+  while (tries < 60 && !["meadow", "alp"].includes(biomeAt(x, z)));
+  g.position.set(x, heightAt(x, z), z);
+  scene.add(g);
+  deer.push({ g, x, z, hx: x, hz: z, tx: x, tz: z, yaw: 0, gait: 0, t: 0, fleeing: 0 });
+}
+function updateDeer(dt) {
+  for (const o of deer) {
+    const pd = Math.hypot(o.x - player.pos.x, o.z - player.pos.z);
+    if (pd < 26 && o.fleeing <= 0) {
+      o.fleeing = rr(3, 6);
+      const a = Math.atan2(o.x - player.pos.x, o.z - player.pos.z);
+      o.tx = o.x + Math.sin(a) * 60; o.tz = o.z + Math.cos(a) * 60;
+      if (walk.dog) {
+        walk.dog._spook = 0.8;
+        walk.wild++;
+        whisperOnce("deer", "Deer, breaking cover. Three of them, gone into the trees before you can count.");
+        audio.blip(700, .09, "sine", .04);
+      }
+    }
+    o.fleeing -= dt;
+    o.t -= dt;
+    if (o.t <= 0 && o.fleeing <= 0) { o.tx = o.hx + rr(-30, 30); o.tz = o.hz + rr(-30, 30); o.t = rr(4, 10); }
+    const dx = o.tx - o.x, dz = o.tz - o.z, dl = Math.hypot(dx, dz);
+    if (dl > 1) {
+      const sp = o.fleeing > 0 ? 11 : 1.5;
+      o.x += dx / dl * sp * dt; o.z += dz / dl * sp * dt;
+      o.x = clamp(o.x, -HALF + 20, HALF - 20); o.z = clamp(o.z, -HALF + 20, HALF - 20);
+      o.yaw = damp(o.yaw, Math.atan2(dx, dz), 7, dt);
+      o.gait += dt * (4 + sp);
+    }
+    o.g.position.set(o.x, heightAt(o.x, o.z), o.z);
+    o.g.rotation.y = o.yaw;
+    const s = Math.sin(o.gait) * 0.45;
+    o.g.userData.legs.forEach((l, i) => l.rotation.x = (i % 2 ? s : -s) * (i < 2 ? 1 : -1));
+  }
+}
+
+/* butterflies and birds — small motion in the corner of the eye */
+const flits = [];
+{
+  const geo = new THREE.PlaneGeometry(0.36, 0.26);
+  const mats = [0xf2e07a, 0xf0a0c0, 0xffffff, 0x9ad0f0].map(c =>
+    new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, toneMapped: false }));
+  for (let i = 0; i < 70; i++) {
+    const m = new THREE.Mesh(geo, mats[i % mats.length]);
+    scene.add(m);
+    flits.push({ m, a: rr(0, 6.3), r: rr(2, 9), cx: 0, cz: 0, y: 0, sp: rr(0.5, 1.4), ph: rr(0, 6.3), re: 0 });
+  }
+}
+function updateFlits(dt) {
+  for (const f of flits) {
+    f.re -= dt;
+    if (f.re <= 0) {   // respawn near the player, in a place that suits them
+      const a = rr(0, 6.3), d = rr(10, 46);
+      f.cx = player.pos.x + Math.cos(a) * d;
+      f.cz = player.pos.z + Math.sin(a) * d;
+      f.re = rr(6, 16);
+      const b = biomeAt(f.cx, f.cz);
+      f.m.visible = (b === "meadow" || b === "alp") && time.h > 6 && time.h < 19.5 && wx.rain < 0.4;
+      f.y = heightAt(f.cx, f.cz) + rr(0.8, 2.6);
+    }
+    f.a += dt * f.sp;
+    const x = f.cx + Math.cos(f.a) * f.r, z = f.cz + Math.sin(f.a) * f.r;
+    f.m.position.set(x, f.y + Math.sin(now * 3 + f.ph) * 0.35, z);
+    f.m.rotation.set(Math.sin(now * 9 + f.ph) * 0.7, -f.a, 0);
+  }
+}
+
+/* other walkers on the trail */
+const hikers = [];
+for (let i = 0; i < 8; i++) {
+  const g = person(pick([0x8a6f5e, 0x5f6b82, 0x7d5f6b, 0x6a7f5c, 0x93826c]), 0x413b36, pick(SKIN), pick(HAIR));
+  const tr = TRAILS[i % TRAILS.length];
+  const k = Math.floor(rnd() * (tr.pts.length - 1));
+  const p = { g, tr, seg: k, u: rnd(), dir: rnd() < .5 ? 1 : -1, sp: rr(0.9, 1.6), phase: rr(0, 6.3), out: rnd(), x: 0, z: 0, yaw: 0, met: 0 };
+  scene.add(g);
+  // some of them have a dog of their own — someone for yours to meet
+  if (i % 5 < 2) {
+    const coat = pick([0xb8a68f, 0x6b5a48, 0x3a3530, 0xd8c9ae, 0x8a6a4a, 0xe0d4bc]);
+    p.dog = dogBody(coat, 0x5a4a3c, rr(0.82, 1.12));
+    p.dogYaw = 0; p.dogGait = 0; p.dogWag = rr(0, 6); p.dogBlink = rr(1, 5);
+    p.dogX = 0; p.dogZ = 0; p.dogGesture = 0;
+    scene.add(p.dog);
+  }
+  hikers.push(p);
+}
+function updateHikers(dt) {
+  const outdoors = clamp(smooth(5.5, 8, time.h) * (1 - smooth(20, 22.5, time.h)) * wx.out, 0.03, 1);
+  for (const p of hikers) {
+    p.g.visible = p.out < outdoors;
+    if (p.dog) p.dog.visible = p.g.visible;
+    if (!p.g.visible) continue;
+    const pts = p.tr.pts;
+    p.u += p.dir * p.sp * dt / 40;
+    while (p.u > 1) { p.u -= 1; p.seg += p.dir; }
+    while (p.u < 0) { p.u += 1; p.seg += p.dir; }
+    if (p.seg >= pts.length - 1) { p.seg = pts.length - 2; p.dir = -1; }
+    if (p.seg < 0) { p.seg = 0; p.dir = 1; }
+    const [ax, az] = pts[p.seg], [bx, bz] = pts[p.seg + 1];
+    const nx = lerp(ax, bx, p.u), nz = lerp(az, bz, p.u);
+    p.yaw = damp(p.yaw, Math.atan2((nx - p.x) || 0.001, (nz - p.z) || 0.001), 6, dt);
+    p.x = nx; p.z = nz;
+    p.phase += dt * p.sp * 3.2;
+    p.g.position.set(p.x, heightAt(p.x, p.z), p.z);
+    p.g.rotation.y = p.yaw;
+    animPerson(p.g, p.phase, 1, dt);
+    const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
+    setExpr(p.g, d < 14 ? "happy" : "calm");
+    if (d < 14 && rep.value > 20) p.g.userData.armR.rotation.x = -1.5 + Math.sin(now * 5) * 0.4;
+
+    if (p.dog) {
+      // trots along at heel, a metre off the walker's flank
+      const hx = p.x + Math.sin(p.yaw + 2.3) * 1.3, hz = p.z + Math.cos(p.yaw + 2.3) * 1.3;
+      const mx = hx - p.dogX, mz = hz - p.dogZ, ml = Math.hypot(mx, mz);
+      if (ml > 0.15) {
+        const st = Math.min(ml, p.sp * 1.25 * dt * 6);
+        p.dogX += mx / ml * st; p.dogZ += mz / ml * st;
+        p.dogYaw = damp(p.dogYaw, Math.atan2(mx, mz), 7, dt);
+        p.dogGait += dt * (3 + p.sp * 4);
+      }
+      p.dog.visible = true;
+      p.dogWag += dt * 6;
+      p.dogGesture -= dt;
+      const du = p.dog.userData;
+      const ds = Math.sin(p.dogGait) * 0.3;
+      p.dog.position.set(p.dogX, heightAt(p.dogX, p.dogZ), p.dogZ);
+      p.dog.rotation.y = p.dogYaw;
+      du.legs.forEach((l, i2) => l.rotation.x = (i2 % 2 ? ds : -ds) * (i2 < 2 ? 1 : -1));
+      du.tail.rotation.z = Math.sin(p.dogWag) * (p.dogGesture > 0 ? 1.1 : 0.4);
+      p.dogBlink -= dt;
+      setExpr(p.dog, p.dogBlink < 0 ? "blink" : p.dogGesture > 0 ? "happy" : "calm", DOGFACES);
+      if (p.dogBlink < -0.12) p.dogBlink = rr(2.5, 6);
+
+      // the two dogs notice each other
+      const mine = walk.dog;
+      if (mine) {
+        const dd = Math.hypot(p.dogX - mine.pos.x, p.dogZ - mine.pos.z);
+        if (dd < 3.6 && !p._greeted) {
+          p._greeted = 1;
+          walk.greets++; rep.add(0.4);
+          mine.calm = clamp(mine.calm + 0.12, 0, 1);
+          p.dogGesture = 2.5;
+          dogSpeak(mine, "greet");
+          setExpr(mine.g, "happy", DOGFACES);
+          whisper(pick([`${mine.name} and a stranger, nose to nose. The whole negotiation takes four seconds.`,
+                        `Two tails going. They have decided they are friends.`,
+                        `${mine.name} says hello in the only language that matters.`]));
+        } else if (dd > 9) p._greeted = 0;
+      }
+    }
+  }
+}
+function animPerson(g, phase, amt, dt) {
+  const u = g.userData, s = Math.sin(phase) * amt;
+  u.legL.rotation.x = s * 0.55; u.legR.rotation.x = -s * 0.55;
+  u.armL.rotation.x = -s * 0.42; u.armR.rotation.x = s * 0.42;
+  g.position.y += Math.abs(Math.sin(phase)) * 0.04 * amt;
+  u.blink -= dt || 0;
+  if (u.blink < 0) { setExpr(g, "blink"); if (u.blink < -0.12) { u.blink = rr(2.5, 7); setExpr(g, "calm"); } }
+}
+
+/* ============================================================
+   15 · reputation, seasons, saving
+============================================================ */
+const save = JSON.parse(localStorage.getItem("highcol") || "{}");
+const rep = {
+  value: save.rep || 0, trust: save.trust || {},
+  add(n) { this.value = clamp(this.value + n, 0, 100); },
+  tier() {
+    const v = this.value;
+    return v < 8 ? "a stranger on the path"
+      : v < 22 ? "a face they've seen before"
+      : v < 45 ? "someone they nod to"
+      : v < 70 ? "the one who walks the dogs"
+      : "part of the valley";
+  }
+};
+const SEASONS = [
+  { name: "high summer", broad: 0x5f9a4a, pine: 0x3f7245, grass: 1.00 },
+  { name: "autumn",      broad: 0xc8843a, pine: 0x47704a, grass: 0.88 },
+  { name: "winter",      broad: 0x8a7f6e, pine: 0x3a5f42, grass: 0.74 },
+  { name: "spring",      broad: 0x7cb85a, pine: 0x4a7c4e, grass: 1.06 },
+];
+const world = { day: save.day || 0, season: save.season || 0 };
+function applySeason() {
+  const s = SEASONS[world.season % 4];
+  crownMat.color.setHex(s.broad);
+  pineMat.color.setHex(s.pine);
+  groundMat.color.setScalar(s.grass);
+}
+applySeason();
+
+const visited = new Set(save.visited || []);
+const photos = save.photos || [];
+function persist() {
+  try {
+    localStorage.setItem("highcol", JSON.stringify({
+      rep: rep.value, trust: rep.trust, day: world.day, season: world.season,
+      visited: [...visited].slice(-4000), photos: photos.slice(-14),
+    }));
+  } catch (e) { /* the shelf only holds so much */ }
+}
+
+/* ============================================================
+   16 · time
+============================================================ */
+const time = { h: save.hour ?? 7.0, flow: 1 / 110 };
+function setHour(h, quiet) {
+  const prev = time.h;
+  time.h = ((h % 24) + 24) % 24;
+  if (prev > 20 && time.h < 4) {
+    world.day++;
+    if (world.day % 4 === 0) { world.season++; applySeason(); whisper(`The valley turns over into ${SEASONS[world.season % 4].name}.`); }
+  }
+  const hh = Math.floor(time.h), mm = Math.floor((time.h % 1) * 60);
+  $("skyCap").textContent = `${hh}:${mm.toString().padStart(2, "0")}`;
+  const a = (time.h / 24) * Math.PI * 2 - Math.PI;
+  $("skyKnob").setAttribute("cx", (37 + Math.sin(a) * 30).toFixed(1));
+  $("skyKnob").setAttribute("cy", (37 - Math.cos(a) * 30).toFixed(1));
+  $("skyKnob").setAttribute("fill", "#" + skyAt(time.h).sun.getHexString());
+  if (!quiet) audio.onMoodChange();
+}
+function makeDialDrag(el, onDelta) {
+  let d = null;
+  el.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    const r = el.getBoundingClientRect();
+    d = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, last: null };
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    $("instrument").classList.add("awake");
+    audio.wake();
+  });
+  el.addEventListener("pointermove", e => {
+    if (!d || e.pointerId !== d.id) return;
+    const ang = Math.atan2(e.clientX - d.cx, -(e.clientY - d.cy));
+    if (d.last !== null) {
+      let delta = ang - d.last;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+      onDelta(delta);
+    }
+    d.last = ang;
+  });
+  const end = e => { if (d && e.pointerId === d.id) { d = null; el.classList.remove("dragging"); setTimeout(() => $("instrument").classList.remove("awake"), 1600); } };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+makeDialDrag($("skyDial"), delta => setHour(time.h + delta / (Math.PI * 2) * 24));
+let wxAcc = 0;
+makeDialDrag($("wxDial"), delta => {
+  wxAcc += delta;
+  const step = Math.PI * 2 / 9;
+  while (Math.abs(wxAcc) > step) { setWeather(wx.idx + Math.sign(wxAcc)); wxAcc -= Math.sign(wxAcc) * step; }
+});
+
+/* ============================================================
+   17 · sound — lofi over the valley
+============================================================ */
+const STATIONS = [
+  { name: "Birds only", tag: "NATURE", lofi: null },
+  { name: "Riverbank Tapes", tag: "88.2", bpm: 74, key: 53,       // F
+    prog: [[0, 4, 7, 11], [-1, 2, 7, 9], [-5, -1, 2, 5], [-8, -1, 4, 7]], swing: 0.16, bright: 1.0 },
+  { name: "Study, Cedar Room", tag: "94.6", bpm: 68, key: 57,     // A minor-ish
+    prog: [[0, 3, 7, 10], [-4, 0, 5, 7], [-7, -3, 0, 4], [-2, 2, 5, 9]], swing: 0.20, bright: 0.82 },
+  { name: "Night Porch", tag: "101.9", bpm: 61, key: 49,
+    prog: [[0, 3, 7, 10], [-2, 3, 5, 10], [-5, -1, 2, 7], [-5, 0, 3, 7]], swing: 0.22, bright: 0.6 },
+];
+
+const audio = {
+  ctx: null, ready: false, station: 0, step: 0, nextStep: 0, bar: 0,
+  init() {
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = this.ctx = new AC();
+    this.master = ctx.createGain(); this.master.gain.value = 0.85;
+    this.master.connect(ctx.destination);
+
+    // a valley-sized reverb
+    const ir = ctx.createBuffer(2, ctx.sampleRate * 2.6, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.8);
+    }
+    this.verb = ctx.createConvolver(); this.verb.buffer = ir;
+    this.verbGain = ctx.createGain(); this.verbGain.gain.value = 0.34;
+    this.verb.connect(this.verbGain).connect(this.master);
+
+    this.music = ctx.createGain(); this.music.gain.value = 0;
+    // lofi means band-limited: roll the top and bottom off the whole bus
+    this.lp = ctx.createBiquadFilter(); this.lp.type = "lowpass"; this.lp.frequency.value = 3000; this.lp.Q.value = 0.7;
+    this.hp = ctx.createBiquadFilter(); this.hp.type = "highpass"; this.hp.frequency.value = 70;
+    this.music.connect(this.hp).connect(this.lp);
+    this.lp.connect(this.master); this.lp.connect(this.verb);
+
+    // noise bed, reused for wind, water, rain and vinyl
+    const nb = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+    const nd = nb.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; nd[i] = last * 3.2; }
+    this.noiseBuf = nb;
+    const bed = (rate, type, freq, gain, dest) => {
+      const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; s.playbackRate.value = rate; s.start();
+      const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+      const g = ctx.createGain(); g.gain.value = gain;
+      s.connect(f).connect(g).connect(dest || this.master);
+      return { f, g };
+    };
+    this.wind = bed(1, "lowpass", 420, 0.05);      // wind through the trees
+    this.water = bed(1.7, "bandpass", 900, 0);     // river and surf
+    this.rain = bed(2.4, "highpass", 1100, 0);
+    this.crackle = bed(3.2, "highpass", 2200, 0);  // vinyl hiss under the music
+
+    this.ready = true;
+    this.nextStep = ctx.currentTime + 0.15;
+    setInterval(() => this.tick(), 60);
+    setInterval(() => this.critters(), 2600);
+    this.onMoodChange();
+  },
+  wake() { this.init(); if (this.ctx && this.ctx.state === "suspended") this.ctx.resume(); },
+  setStation(i) {
+    this.wake();
+    this.station = i;
+    $("stName").textContent = STATIONS[i].name;
+    $("stTag").textContent = STATIONS[i].tag;
+    [...$("dialStrip").children].forEach((b, k) => b.classList.toggle("on", k === i));
+    this.onMoodChange();
+    if (i === 0) whisper("Just the valley, then.");
+  },
+  onMoodChange() {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, st = STATIONS[this.station];
+    const night = time.h < 6 || time.h > 20.5;
+    const on = st.lofi !== null;
+    this.music.gain.setTargetAtTime(on ? (night ? 0.13 : 0.19) : 0, t, 1.6);
+    this.crackle.g.gain.setTargetAtTime(on ? 0.012 : 0, t, 1.6);
+    this.lp.frequency.setTargetAtTime(on ? 2200 + (st.bright || 1) * 1600 : 3000, t, 1.5);
+    this.wind.g.gain.setTargetAtTime(0.028 + wx.wind * 0.075, t, 2);
+    this.wind.f.frequency.setTargetAtTime(300 + wx.wind * 800, t, 2);
+    this.rain.g.gain.setTargetAtTime(wx.rain * 0.10, t, 1.8);
+  },
+  /* how loud is the water from where we're standing? */
+  updateWater(dt) {
+    if (!this.ready) return;
+    const p = player.pos;
+    const st = streamDist(p.x, p.z) - streamHalf(p.z);
+    const tn = Math.abs(Math.hypot(p.x - TARN.x, p.z - TARN.z) - TARN.r);
+    const near = Math.max(0, Math.min(st, tn));
+    const amt = clamp(1 - near / 48, 0, 1);
+    // a mountain stream is brighter and busier than still water
+    this.water.g.gain.setTargetAtTime(amt * (st < tn ? 0.085 : 0.05), this.ctx.currentTime, 0.7);
+    this.water.f.frequency.setTargetAtTime(st < tn ? 1500 : 900, this.ctx.currentTime, 1.2);
+  },
+  /* ---- the lofi engine: 16ths with swing, drums, bass, keys ---- */
+  tick() {
+    if (!this.ready) return;
+    const st = STATIONS[this.station];
+    if (st.lofi === null) return;
+    const ctx = this.ctx;
+    const beat = 60 / st.bpm, six = beat / 4;
+    while (this.nextStep < ctx.currentTime + 0.25) {
+      const s = this.step % 16;
+      // swing: push the off-16ths late, which is most of the feel
+      const t = Math.max(this.nextStep + (s % 2 ? six * st.swing : 0), ctx.currentTime + 0.02);
+      const bar = Math.floor(this.step / 16) % st.prog.length;
+      const chord = st.prog[bar];
+
+      if (s === 0 || s === 6 || s === 10) this.kick(t);
+      if (s === 4 || s === 12) this.snare(t);
+      if (s % 2 === 0 || Math.random() < 0.3) this.hat(t, s % 4 === 0 ? 0.030 : 0.017);
+      if (s === 0 || s === 7) this.bass(t, st.key + chord[0] - 12, beat * (s === 0 ? 1.6 : 0.9));
+      if (s === 2 || s === 10) this.keys(t, st.key, chord, beat * 2.2, st);
+      // a sparse melody note, mostly in the gaps
+      if ((s === 8 || s === 14) && Math.random() < 0.42) {
+        const note = st.key + 12 + chord[Math.floor(Math.random() * chord.length)];
+        this.lead(t, note, beat * 1.1, st);
+      }
+      this.step++;
+      this.nextStep += six;
+    }
+  },
+  env(node, t, a, d, peak) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    node.connect(g);
+    return g;
+  },
+  kick(t) {
+    const ctx = this.ctx, o = ctx.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(110, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+    this.env(o, t, 0.004, 0.34, 0.5).connect(this.music);
+    o.start(t); o.stop(t + 0.36);
+  },
+  snare(t) {
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    s.playbackRate.value = 2.6;
+    const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1750; f.Q.value = 0.8;
+    s.connect(f);
+    this.env(f, t, 0.003, 0.14, 0.10).connect(this.music);
+    s.start(t); s.stop(t + 0.18);
+  },
+  hat(t, v) {
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    s.playbackRate.value = 4.2;
+    const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 6500;
+    s.connect(f);
+    this.env(f, t, 0.002, 0.05, v).connect(this.music);
+    s.start(t); s.stop(t + 0.07);
+  },
+  bass(t, midi, dur) {
+    const ctx = this.ctx, o = ctx.createOscillator(), f = ctx.createBiquadFilter();
+    o.type = "triangle";
+    o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+    f.type = "lowpass"; f.frequency.value = 380;
+    o.connect(f);
+    this.env(f, t, 0.02, dur, 0.30).connect(this.music);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  keys(t, root, chord, dur, st) {
+    const ctx = this.ctx;
+    for (const iv of chord) {
+      const f0 = 440 * Math.pow(2, (root + iv - 69) / 12);
+      // two slightly detuned partials — the tape-warped electric piano
+      for (const det of [0.997, 1.003]) {
+        const o = ctx.createOscillator();
+        o.type = "sine";
+        o.frequency.value = f0 * det;
+        // slow wobble, like a tape that has been round the block
+        const lfo = ctx.createOscillator(), lg = ctx.createGain();
+        lfo.frequency.value = 0.28 + Math.random() * 0.2;
+        lg.gain.value = f0 * 0.0032;
+        lfo.connect(lg).connect(o.frequency);
+        lfo.start(t); lfo.stop(t + dur + 0.1);
+        this.env(o, t, 0.05, dur, 0.052).connect(this.music);
+        o.start(t); o.stop(t + dur + 0.1);
+      }
+    }
+  },
+  lead(t, midi, dur, st) {
+    const ctx = this.ctx, o = ctx.createOscillator(), f = ctx.createBiquadFilter();
+    o.type = "triangle";
+    o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+    f.type = "lowpass"; f.frequency.value = 1400 * (st.bright || 1);
+    o.connect(f);
+    const g = this.env(f, t, 0.03, dur, 0.055);
+    g.connect(this.music); g.connect(this.verb);
+    o.start(t); o.stop(t + dur + 0.1);
+  },
+  /* ---- the valley's own voices ---- */
+  critters() {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime + Math.random() * 1.8;
+    const b = biomeAt(player.pos.x, player.pos.z);
+    const day = time.h > 5.5 && time.h < 19.5;
+    const wet = wx.rain > 0.4;
+    if (day && !wet && (b === "forest" || b === "meadow") && Math.random() < 0.7) this.bird(t, b === "forest");
+    else if (!day && Math.random() < 0.6) this.night(t);
+    else if (b === "beach" && Math.random() < 0.5) this.gull(t);
+    else if (b === "marsh" && day && Math.random() < 0.5) this.bird(t, false);
+  },
+  bird(t, deep) {
+    const ctx = this.ctx, n = 3 + Math.floor(Math.random() * 4);
+    for (let k = 0; k < n; k++) {
+      const tt = t + k * (0.07 + Math.random() * 0.06);
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      const f = (deep ? 1500 : 2500) + Math.random() * 1100;
+      o.frequency.setValueAtTime(f, tt);
+      o.frequency.exponentialRampToValueAtTime(f * (Math.random() < .5 ? 1.5 : 0.7), tt + 0.07);
+      this.env(o, tt, 0.005, 0.09, 0.035).connect(this.verb);
+      o.start(tt); o.stop(tt + 0.11);
+    }
+  },
+  night(t) {
+    const ctx = this.ctx;
+    if (Math.random() < 0.4) {          // owl
+      for (let k = 0; k < 2; k++) {
+        const tt = t + k * 0.5, o = ctx.createOscillator();
+        o.type = "sine"; o.frequency.setValueAtTime(420, tt);
+        o.frequency.linearRampToValueAtTime(380, tt + 0.3);
+        this.env(o, tt, 0.06, 0.34, 0.045).connect(this.verb);
+        o.start(tt); o.stop(tt + 0.4);
+      }
+    } else {                             // crickets
+      for (let k = 0; k < 14; k++) {
+        const tt = t + k * 0.115, o = ctx.createOscillator();
+        o.type = "square"; o.frequency.value = 4300 + Math.random() * 400;
+        this.env(o, tt, 0.002, 0.035, 0.012).connect(this.verb);
+        o.start(tt); o.stop(tt + 0.05);
+      }
+    }
+  },
+  gull(t) {
+    const ctx = this.ctx;
+    for (let k = 0; k < 3; k++) {
+      const tt = t + k * 0.24, o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(880 + Math.random() * 200, tt);
+      o.frequency.exponentialRampToValueAtTime(480, tt + 0.17);
+      const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1400;
+      o.connect(f);
+      this.env(f, tt, 0.01, 0.28, 0.05).connect(this.verb);
+      o.start(tt); o.stop(tt + 0.3);
+    }
+  },
+  blip(f, dur = 0.12, type = "sine", v = 0.06) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator();
+    o.type = type; o.frequency.value = f;
+    this.env(o, t, 0.004, dur, v).connect(this.verb);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  whine(deep) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter();
+    f.type = "bandpass"; f.frequency.value = deep ? 620 : 850; f.Q.value = 3.5;
+    o.type = "sawtooth";
+    const base = deep ? 380 : 520;
+    o.frequency.setValueAtTime(base, t);
+    o.frequency.linearRampToValueAtTime(base * 1.45, t + 0.22);
+    o.frequency.linearRampToValueAtTime(base * 0.9, t + 0.55);
+    o.connect(f);
+    this.env(f, t, 0.06, 0.6, 0.045).connect(this.verb);
+    o.start(t); o.stop(t + 0.65);
+  },
+  pant(deep) {
+    if (!this.ready) return;
+    const t0 = this.ctx.currentTime;
+    for (let k = 0; k < 6; k++) {                 // short breathy pulses
+      const tt = t0 + k * 0.26;
+      const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      src.playbackRate.value = 1.6;
+      const f = this.ctx.createBiquadFilter();
+      f.type = "bandpass"; f.frequency.value = (deep ? 700 : 950) * (k % 2 ? 1.15 : 1); f.Q.value = 1.2;
+      src.connect(f);
+      this.env(f, tt, 0.02, 0.16, 0.035).connect(this.verb);
+      src.start(tt); src.stop(tt + 0.2);
+    }
+  },
+  snuffle() {
+    if (!this.ready) return;
+    const t0 = this.ctx.currentTime;
+    for (let k = 0; k < 4; k++) {
+      const tt = t0 + k * 0.13 + Math.random() * 0.03;
+      const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      src.playbackRate.value = 2.2;
+      const f = this.ctx.createBiquadFilter();
+      f.type = "bandpass"; f.frequency.value = 1500 + Math.random() * 700; f.Q.value = 2;
+      src.connect(f);
+      this.env(f, tt, 0.01, 0.1, 0.03).connect(this.verb);
+      src.start(tt); src.stop(tt + 0.13);
+    }
+  },
+  huff(deep) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    src.playbackRate.value = 1.1;
+    const f = this.ctx.createBiquadFilter();
+    f.type = "lowpass"; f.frequency.value = deep ? 520 : 700;
+    src.connect(f);
+    this.env(f, t, 0.015, 0.24, 0.05).connect(this.verb);
+    src.start(t); src.stop(t + 0.28);
+  },
+  bark(deep) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    for (let k = 0; k < 2; k++) {
+      const tt = t + k * 0.17, o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter();
+      f.type = "lowpass"; f.frequency.value = deep ? 500 : 900;
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(deep ? 190 : 320, tt);
+      o.frequency.exponentialRampToValueAtTime(deep ? 90 : 160, tt + 0.12);
+      o.connect(f);
+      this.env(f, tt, 0.004, 0.2, 0.07).connect(this.verb);
+      o.start(tt); o.stop(tt + 0.22);
+    }
+  },
+};
+STATIONS.forEach((s, i) => {
+  const b = document.createElement("button");
+  b.title = s.name;
+  b.addEventListener("click", () => audio.setStation(i));
+  $("dialStrip").appendChild(b);
+});
+$("radioBody").addEventListener("pointerdown", e => e.stopPropagation());
+
+/* ============================================================
+   18 · rain and snow
+============================================================ */
+function rainStreaks(count, len) {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 6);
+  for (let i = 0; i < count; i++) {
+    const x = rr(-40, 40), y = rr(0, 46), z = rr(-40, 40);
+    pos[i * 6] = x; pos[i * 6 + 1] = y; pos[i * 6 + 2] = z;
+    pos[i * 6 + 3] = x; pos[i * 6 + 4] = y - len; pos[i * 6 + 5] = z;
+  }
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xc4dae4, transparent: true, opacity: 0, depthWrite: false }));
+  l.frustumCulled = false; scene.add(l);
+  return l;
+}
+const rainP = rainStreaks(2400, 0.9);
+const snowP = (() => {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(1800 * 3);
+  for (let i = 0; i < 1800; i++) { pos[i * 3] = rr(-40, 40); pos[i * 3 + 1] = rr(0, 46); pos[i * 3 + 2] = rr(-40, 40); }
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.3, transparent: true, opacity: 0, depthWrite: false }));
+  p.frustumCulled = false; scene.add(p);
+  return p;
+})();
+function updatePrecip(dt) {
+  const cp = camera.position;
+  rainP.material.opacity = damp(rainP.material.opacity, wx.rain * 0.62, 3, dt);
+  rainP.visible = rainP.material.opacity > 0.01;
+  if (rainP.visible) {
+    const a = rainP.geometry.attributes.position.array;
+    const fall = 42 * dt, gust = Math.sin(now * 0.5) * 2.4 * dt;
+    for (let i = 0; i < a.length; i += 6) {
+      a[i + 1] -= fall; a[i + 4] -= fall; a[i] += gust; a[i + 3] += gust;
+      if (a[i + 1] < -6) {
+        const x = rr(-40, 40), y = rr(36, 48), z = rr(-40, 40);
+        a[i] = x; a[i + 1] = y; a[i + 2] = z; a[i + 3] = x; a[i + 4] = y - 0.9; a[i + 5] = z;
+      }
+    }
+    rainP.geometry.attributes.position.needsUpdate = true;
+    rainP.position.set(cp.x, 0, cp.z);
+  }
+  snowP.material.opacity = damp(snowP.material.opacity, wx.snow * 0.85, 3, dt);
+  snowP.visible = snowP.material.opacity > 0.01;
+  if (snowP.visible) {
+    const a = snowP.geometry.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) {
+      a[i + 1] -= 3.2 * dt;
+      a[i] += Math.sin(now * 0.6 + i) * 2.4 * dt;
+      if (a[i + 1] < -6) { a[i + 1] = 42; a[i] = rr(-40, 40); a[i + 2] = rr(-40, 40); }
+    }
+    snowP.geometry.attributes.position.needsUpdate = true;
+    snowP.position.set(cp.x, 0, cp.z);
+  }
+}
+
+/* ============================================================
+   19 · the lead, drawn
+============================================================ */
+const leashSegs = [];
+const leashMat = toon(0xb2543f);
+for (let i = 0; i < 14; i++) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 5), leashMat);
+  m.visible = false; scene.add(m); leashSegs.push(m);
+}
+const UP = V3(0, 1, 0), _m = new THREE.Vector3(), _dir = new THREE.Vector3();
+function drawLeash(d) {
+  if (!d) { leashSegs.forEach(s => s.visible = false); return; }
+  const from = V3(player.pos.x + Math.sin(player.yaw + 1.3) * 0.3,
+                  heightAt(player.pos.x, player.pos.z) + 1.30,
+                  player.pos.z + Math.cos(player.yaw + 1.3) * 0.3);
+  // clip to the COLLAR, which is in front of the dog's centre. Subtracting
+  // here put the anchor behind the animal, so the lead ran through it.
+  const to = V3(d.pos.x + Math.sin(d.yaw) * 0.36 * d.arch.size,
+                heightAt(d.pos.x, d.pos.z) + 0.76 * d.arch.size,
+                d.pos.z + Math.cos(d.yaw) * 0.36 * d.arch.size);
+  const sag = clamp(1 - d.tension, 0, 1) * Math.min(from.distanceTo(to) * 0.30, 0.95);
+  let prev = from.clone();
+  for (let i = 1; i <= leashSegs.length; i++) {
+    const t = i / leashSegs.length;
+    const p = from.clone().lerp(to, t);
+    p.y -= Math.sin(t * Math.PI) * sag;
+    const seg = leashSegs[i - 1];
+    seg.visible = true;
+    seg.position.copy(_m.copy(prev).add(p).multiplyScalar(0.5));
+    _dir.copy(p).sub(prev);
+    seg.scale.y = _dir.length();
+    seg.quaternion.setFromUnitVectors(UP, _dir.normalize());
+    prev = p;
+  }
+  leashMat.color.setHSL(0.04, 0.42, 0.28 + d.tension * 0.20);
+}
+
+/* ============================================================
+   20 · interaction
+============================================================ */
+let focus = null, resting = 0;
+function findFocus() {
+  const px = player.pos.x, pz = player.pos.z;
+  const near = (x, z, r) => Math.hypot(x - px, z - pz) < r;
+  for (const c of CLIENTS) {
+    if (!near(c.door.x, c.door.z, 5.6)) continue;
+    if (walk.active && walk.client === c) return { kind: "dropoff", label: `See ${c.dog} home`, client: c };
+    if (!walk.active) return { kind: "pickup", label: `Knock — ${c.name}'s door`, client: c };
+  }
+  if (walk.active) {
+    const d = walk.dog;
+    const w = nearest(DRINKS, px, pz, 6.5);
+    if (w && d.water < 0.96) return { kind: "drink", label: `Let ${d.name} drink`, at: w };
+    const r = nearest(RESTS, px, pz, 5.5);
+    if (r) return { kind: "rest", label: `Sit at ${r.name}`, at: r };
+    if (Math.hypot(d.pos.x - px, d.pos.z - pz) < 2.3) return { kind: "pet", label: `Crouch down with ${d.name}` };
+  }
+  for (const h of hikers) {
+    if (h.g.visible && near(h.x, h.z, 5)) return { kind: "talk", label: "Say hello", who: h };
+  }
+  return null;
+}
+const HIKER_LINES = [
+  "Morning. It's clear all the way to the ridge today.",
+  "There's water in the top stream again. Your dog will be pleased.",
+  "Mind the stones past the bend, they're loose after the rain.",
+  "I've seen you out here. You go slower than most.",
+  "Deer down by the willows, if you're quiet about it.",
+];
+
+function onKey(k) {
+  if (k === "m") { toggleSheet("mapSheet"); drawMap(); return; }
+  if (k === "p") { toggleSheet("albumSheet"); drawWall(); return; }
+  if (k === "escape") { closeSheets(); if (photo.on) togglePhoto(); return; }
+  if (k === "c") { togglePhoto(); return; }
+  if (k >= "1" && k <= "4") { audio.setStation(+k - 1); return; }
+  if (k === "t") { setWeather(wx.idx + 1); return; }
+  if (k === "e") { interact(); return; }
+  if (k === "f" && photo.on) shoot();
+}
+canvas.addEventListener("click", () => { if (photo.on) shoot(); });
+
+function interact() {
+  if (photo.on) { shoot(); return; }
+  if (!focus) return;
+  audio.wake();
+  const d = walk.dog;
+  switch (focus.kind) {
+    case "pickup": startWalk(focus.client); break;
+    case "dropoff": endWalk(focus.client); break;
+    case "drink":
+      d.state = "drink"; d.stateT = 3.4; d.target = focus.at;
+      d.water = clamp(d.water + 0.6, 0, 1);
+      d.calm = clamp(d.calm + 0.06, 0, 1);
+      walk.drinks++; rep.add(0.6);
+      audio.snuffle();
+      setTimeout(() => { if (walk.dog === d) { gesture(d, "shake", 1.1); audio.huff(d.arch.size > 1.05); } }, 2600);
+      whisper(`${d.name} drinks straight from the stream, then stands in it, because why not.`);
+      audio.blip(520, .12, "sine", .05);
+      break;
+    case "rest":
+      d.state = "rest"; d.stateT = 6;
+      d.energy = clamp(d.energy + 0.4, 0, 1);
+      d.calm = clamp(d.calm + 0.2, 0, 1);
+      walk.rests++; rep.add(0.8); resting = 5.5;
+      gesture(d, "lie", 6);
+      audio.huff(d.arch.size > 1.05);
+      whisper(pick([
+        `You sit. ${d.name} leans against your shin and watches the grass move.`,
+        `Nothing happens for a while. That was the whole idea.`,
+        `${d.name} sighs, circles once, and folds up against your boot.`,
+      ]));
+      break;
+    case "pet":
+      d.calm = clamp(d.calm + 0.22, 0, 1);
+      rep.add(0.3);
+      rep.trust[walk.client.id] = Math.min(100, (rep.trust[walk.client.id] || 0) + 0.8);
+      setExpr(d.g, "happy", DOGFACES);
+      // it answers you with its body: a tilt, then a whole-rear wag
+      gesture(d, "tilt", 0.9);
+      setTimeout(() => { if (walk.dog === d) gesture(d, "wag", 2.4); }, 800);
+      audio.huff(d.arch.size > 1.05);
+      d.voiceT = Math.max(d.voiceT, 3);
+      whisper(pick([`${d.name} pushes their head into your hand.`,
+                    `Two ears, one good scratch. Everything gets simpler.`,
+                    `${d.name} closes their eyes.`]));
+      audio.blip(330, .2, "sine", .04);
+      break;
+    case "talk": {
+      const h = focus.who;
+      whisper(`“${HIKER_LINES[Math.min(HIKER_LINES.length - 1, h.met)]}”`);
+      h.met++; rep.add(0.5);
+      setExpr(h.g, "happy");
+      audio.blip(450, .08, "sine", .04);
+      break;
+    }
+  }
+}
+
+function startWalk(c) {
+  walk.client = c; walk.dog = makeDog(c); walk.active = true;
+  walk.dist = walk.sniffs = walk.drinks = walk.rests = walk.greets = walk.photos = walk.wild = walk.t = 0;
+  walk.places = new Set();
+  const trust = rep.trust[c.id] || 0;
+  whisper(`${c.name}: “${trust > 25 ? c.greet[1] : c.greet[0]}”`);
+  audio.bark(ARCH[c.type].size > 1);
+  $("care").classList.add("on");
+  $("tension").classList.add("on");
+}
+function endWalk(c) {
+  const d = walk.dog;
+  const attention = walk.sniffs * 0.6 + walk.drinks * 1.2 + walk.rests * 1.4 + walk.photos * 0.5 + walk.wild * 0.9;
+  const condition = d.calm * 1.6 + d.water * 1.1 + d.energy * 0.9;
+  const wander = walk.places.size * 0.8 + Math.min(walk.dist / 260, 3);
+  const score = attention + condition + wander;
+  const gain = clamp(1.2 + score * 0.42, 1, 9);
+  rep.add(gain);
+  rep.trust[c.id] = Math.min(100, (rep.trust[c.id] || 0) + clamp(score * 0.9, 1, 12));
+
+  $("cardWho").textContent = `${d.name} is home`;
+  $("cardLine").textContent = `“${score > 7 ? pick(c.warm) : c.cool[0]}”`;
+  $("cardStats").innerHTML = [
+    `${(walk.dist / 100).toFixed(2)} km walked`,
+    `${Math.floor(walk.t / 60)} min out`,
+    walk.sniffs ? `${walk.sniffs} good long sniffs` : null,
+    walk.drinks ? `${walk.drinks} drinks from the stream` : null,
+    walk.rests ? `${walk.rests} rests taken` : null,
+    walk.wild ? `${walk.wild} wild things seen` : null,
+    walk.photos ? `${walk.photos} photographs` : null,
+    `${walk.places.size} kinds of country crossed`,
+    `— ${rep.tier()} —`,
+  ].filter(Boolean).join("<br>");
+  $("card").classList.add("on");
+  setTimeout(() => $("card").classList.remove("on"), 7200);
+
+  scene.remove(d.g);
+  walk.active = false; walk.dog = null; walk.client = null;
+  $("care").classList.remove("on");
+  $("tension").classList.remove("on");
+  drawLeash(null);
+  audio.blip(392, .3, "sine", .05);
+  setTimeout(() => audio.blip(523, .5, "sine", .04), 220);
+  persist();
+}
+
+/* ============================================================
+   21 · whisper
+============================================================ */
+let whisperT = 0;
+const saidOnce = new Set();
+function whisper(text) {
+  if (!text) { $("whisper").classList.remove("on"); return; }
+  $("whisper").textContent = text;
+  $("whisper").classList.add("on");
+  whisperT = 5.5 + text.length * 0.022;
+}
+function whisperOnce(id, text) { if (!saidOnce.has(id)) { saidOnce.add(id); whisper(text); } }
+
+/* ============================================================
+   22 · photography
+============================================================ */
+const photo = { on: false, fov: 50 };
+function togglePhoto() {
+  photo.on = !photo.on;
+  $("finder").classList.toggle("on", photo.on);
+  canvas.classList.toggle("photo", photo.on);
+  $("hud").style.opacity = photo.on ? 0 : 1;
+  if (photo.on) whisper("");
+}
+const PLACE_NAME = {
+  meadow: "the flower meadow", alp: "the high pasture", scree: "the scree",
+  rock: "the crags", snow: "the snowfield", stream: "the streambed", tarn: "the tarn",
+};
+function shoot() {
+  const flash = $("flash");
+  flash.style.transition = "none"; flash.style.opacity = "0.85";
+  requestAnimationFrame(() => { flash.style.transition = "opacity .5s ease"; flash.style.opacity = "0"; });
+  audio.blip(1200, .05, "square", .05);
+  renderer.render(scene, camera);
+  const src = renderer.domElement;
+  const W = 420, H = Math.round(W * src.height / src.width);
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  cv.getContext("2d").drawImage(src, 0, 0, W, H);
+  const hh = Math.floor(time.h), mm = Math.floor((time.h % 1) * 60);
+  const cap = `${PLACE_NAME[biomeAt(player.pos.x, player.pos.z)] || "the valley"} · ${hh}:${mm.toString().padStart(2, "0")} · ${wx.name}`;
+  photos.push({ src: cv.toDataURL("image/jpeg", 0.72), cap });
+  while (photos.length > 14) photos.shift();
+  if (walk.active) { walk.photos++; rep.add(0.4); }
+  persist();
+  whisper("");
+  setTimeout(() => whisper(`Kept. ${cap}`), 260);
+}
+
+/* ============================================================
+   23 · the map
+============================================================ */
+const MAPCELL = 10;
+const markVisited = (x, z) => visited.add(`${Math.round(x / MAPCELL)},${Math.round(z / MAPCELL)}`);
+function drawMap() {
+  const cv = $("mapCanvas"), g = cv.getContext("2d"), S = cv.width;
+  const p = v => (v + HALF) / WORLD * S;
+  g.fillStyle = "#efe7d2"; g.fillRect(0, 0, S, S);
+  g.globalAlpha = .05;
+  for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? "#000" : "#8a6a3a"; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
+  g.globalAlpha = 1;
+
+  g.save();
+  g.beginPath();
+  for (const v of visited) {
+    const [i, j] = v.split(",").map(Number);
+    g.rect(p(i * MAPCELL) - 15, p(j * MAPCELL) - 15, 30, 30);
+  }
+  g.clip();
+
+  // washes of country, only where you've been
+  const step = 5;
+  for (let x = -HALF; x < HALF; x += step) {
+    for (let z = -HALF; z < HALF; z += step) {
+      const b = biomeAt(x, z);
+      const c = { sea: "#a8c2c8", lake: "#a8c2c8", river: "#a8c2c8", beach: "#e6d8b0",
+                  forest: "#9db487", marsh: "#b3bd94", ridge: "#cfc9bd", foothill: "#c6c4a4" }[b];
+      if (!c) continue;
+      g.fillStyle = c;
+      g.fillRect(p(x), p(z), (step / WORLD) * S + 1, (step / WORLD) * S + 1);
+    }
+  }
+  // the trails, sketched
+  g.strokeStyle = "#a8895e"; g.lineWidth = 2.6; g.lineCap = "round";
+  for (const tr of TRAILS) {
+    g.beginPath();
+    tr.pts.forEach((pt, i) => i ? g.lineTo(p(pt[0]), p(pt[1])) : g.moveTo(p(pt[0]), p(pt[1])));
+    g.stroke();
+  }
+  g.restore();
+
+  // names, once you've been near enough
+  g.textAlign = "center";
+  const LABELS = [
+    [HAMLET.x, HAMLET.z - 40, "the huts", "where the path starts"],
+    [TARN.x, TARN.z, "the tarn", "still, and colder than it looks"],
+    [streamXAt(-380), -380, "the head of the valley", "snow all summer"],
+    [streamXAt(150) - 30, 150, "the braids", "the water spreads out here"],
+    [axisAt(-140) - 190, -140, "the west shelf", "the whole valley from up here"],
+    [streamXAt(420) - 40, 420, "the last trees", "the treeline gives up"],
+  ];
+  for (const [x, z, name, note] of LABELS) {
+    const seen = [...visited].some(v => {
+      const [i, j] = v.split(",").map(Number);
+      return Math.hypot(i * MAPCELL - x, j * MAPCELL - z) < 80;
+    });
+    if (!seen) continue;
+    g.fillStyle = "rgba(64,58,44,.88)"; g.font = "italic 21px Georgia, serif";
+    g.fillText(name, p(x), p(z));
+    g.fillStyle = "rgba(104,94,72,.62)"; g.font = "italic 13px Georgia, serif";
+    g.fillText(note, p(x), p(z) + 18);
+  }
+  for (const c of CLIENTS) {
+    if (!(rep.trust[c.id] > 0)) continue;
+    g.fillStyle = "#a8593c";
+    g.beginPath(); g.arc(p(c.door.x), p(c.door.z), 4.5, 0, 7); g.fill();
+    g.fillStyle = "rgba(64,58,44,.8)"; g.font = "13px Georgia, serif"; g.textAlign = "left";
+    g.fillText(`${c.name} & ${c.dog}`, p(c.door.x) + 9, p(c.door.z) + 4);
+    g.textAlign = "center";
+  }
+  g.strokeStyle = "#2f2a24"; g.lineWidth = 2;
+  g.beginPath(); g.arc(p(player.pos.x), p(player.pos.z), 6, 0, 7); g.stroke();
+  g.beginPath(); g.moveTo(p(player.pos.x), p(player.pos.z));
+  g.lineTo(p(player.pos.x) + Math.sin(player.yaw) * 15, p(player.pos.z) + Math.cos(player.yaw) * 15);
+  g.stroke();
+
+  $("mapNote").textContent =
+    `${SEASONS[world.season % 4].name} · day ${world.day + 1} · about ${Math.round(Math.min(1, visited.size / 2200) * 100)}% of it walked · ${rep.tier()}`;
+}
+function drawWall() {
+  const w = $("wall");
+  if (!photos.length) { w.innerHTML = `<div class="empty">Nothing on the shelf yet. Press <b>C</b> out there.</div>`; return; }
+  w.innerHTML = photos.slice().reverse().map(p =>
+    `<figure style="--r:${(Math.random() * 2.4 - 1.2).toFixed(2)}deg"><img src="${p.src}" alt=""><figcaption>${p.cap}</figcaption></figure>`).join("");
+}
+function toggleSheet(id) {
+  const el = $(id), was = el.classList.contains("on");
+  closeSheets();
+  if (!was) el.classList.add("on");
+}
+function closeSheets() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("on")); }
+document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closeSheets));
+
+/* ============================================================
+   24 · player update
+============================================================ */
+function updatePlayer(dt) {
+  let mx = 0, mz = 0;
+  if (keys["w"] || keys["arrowup"]) mz += 1;
+  if (keys["s"] || keys["arrowdown"]) mz -= 1;
+  if (keys["a"] || keys["arrowleft"]) mx -= 1;
+  if (keys["d"] || keys["arrowright"]) mx += 1;
+  if (stick) { mx += stick.x; mz -= stick.y; }
+  if (resting > 0) { mx = 0; mz = 0; }
+
+  const len = Math.hypot(mx, mz);
+  // Camera-relative basis. Forward is (sin y, cos y), so screen-right is
+  // forward × up = (-cos y, sin y). The previous form used (cos y, -sin y),
+  // which is exactly its negation — D strafed left.
+  const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
+  let wxD = 0, wzD = 0;
+  if (len > 0.05) {
+    mx /= Math.max(1, len); mz /= Math.max(1, len);
+    wxD = mz * sy - mx * cy;
+    wzD = mz * cy + mx * sy;
+  }
+  let base = keys["shift"] ? 6.0 : 3.4;
+  if (walk.dog) base *= 1 - walk.dog.tension * 0.28 * walk.dog.arch.pull * 0.6;
+  if (holdKey()) base *= 0.70;
+  // Uphill is work; downhill and traversing a contour are not. Scaling by the
+  // raw slope magnitude taxed every direction equally, which on rolling ground
+  // meant you were almost always walking at two-thirds speed for no visible
+  // reason. Take the grade along the way you're actually going.
+  if (len > 0.05) {
+    const px0 = player.pos.x, pz0 = player.pos.z;
+    const grade = (heightAt(px0 + wxD * 1.4, pz0 + wzD * 1.4) - heightAt(px0, pz0)) / 1.4;
+    base *= lerp(1, 0.6, clamp(grade * 1.15, 0, 1));
+  }
+
+  const tx = wxD * base, tz = wzD * base;
+  player.vel.x = damp(player.vel.x, tx, 16, dt);
+  player.vel.z = damp(player.vel.z, tz, 16, dt);
+
+  /* Slide along what you cannot cross. Cancelling the whole step — as this
+     did before — stops you dead the moment you approach a bank or a steep
+     face at any angle, which reads as an invisible wall even though there is
+     a way round. Keeping whichever single axis is still legal lets you glide
+     along the obstacle instead of sticking to it. */
+  const ox = player.pos.x, oz = player.pos.z;
+  let nx = ox + player.vel.x * dt, nz = oz + player.vel.z * dt;
+  const block = stepBlocked(ox, oz, nx, nz);
+  if (block) {
+    const freeX = !stepBlocked(ox, oz, nx, oz);
+    const freeZ = !stepBlocked(ox, oz, ox, nz);
+    if (freeX) { nz = oz; player.vel.z *= 0.25; }
+    else if (freeZ) { nx = ox; player.vel.x *= 0.25; }
+    else { nx = ox; nz = oz; player.vel.multiplyScalar(0.3); }
+    if (block === "deep") whisperOnce("wet", "Too deep to wade. The shallows are kinder — and so is the dog's opinion of you.");
+  }
+  player.pos.x = nx; player.pos.z = nz;
+  moveOn(player.pos, 0.45);
+
+  player.speed = Math.hypot(player.vel.x, player.vel.z);
+  if (player.speed > 0.2) player.yaw = damp(player.yaw, Math.atan2(player.vel.x, player.vel.z), 15, dt);
+  player.bob += dt * (1.6 + player.speed * 2.6);
+
+  const y = heightAt(player.pos.x, player.pos.z);
+  player.g.position.set(player.pos.x, y, player.pos.z);
+  player.g.rotation.y = player.yaw;
+  animPerson(player.g, player.bob, clamp(player.speed / 2.4, 0, 1.15), dt);
+  if (walk.dog) {
+    const rel = Math.atan2(walk.dog.pos.x - player.pos.x, walk.dog.pos.z - player.pos.z) - player.yaw;
+    player.g.userData.armR.rotation.x = -0.5 - walk.dog.tension * 0.7;
+    player.g.userData.armR.rotation.z = clamp(Math.sin(rel) * 0.7, -0.9, 0.9);
+  } else {
+    player.g.userData.armR.rotation.z = damp(player.g.userData.armR.rotation.z, 0, 5, dt);
+  }
+
+  walk.dist += player.speed * dt;
+  markVisited(player.pos.x, player.pos.z);
+  if (walk.active) walk.places.add(biomeAt(player.pos.x, player.pos.z));
+
+  cam.yaw = damp(cam.yaw, cam.tYaw, 14, dt);
+  cam.pitch = damp(cam.pitch, cam.tPitch, 14, dt);
+  cam.dist = damp(cam.dist, resting > 0 ? 4.6 : cam.tDist, 3, dt);
+  const cd = cam.dist;
+  const ex = player.pos.x - Math.sin(cam.yaw) * Math.cos(cam.pitch) * cd;
+  const ez = player.pos.z - Math.cos(cam.yaw) * Math.cos(cam.pitch) * cd;
+  const ey = y + 1.8 + Math.sin(cam.pitch) * cd;
+  // don't let the camera end up inside a boulder or a trunk
+  const cp = { x: ex, z: ez };
+  for (const o of COLLIDE) {
+    const dx = cp.x - o.x, dz = cp.z - o.z, dd = Math.hypot(dx, dz);
+    if (dd < o.r + 1.7 && dd > 1e-4) {
+      cp.x = o.x + dx / dd * (o.r + 1.7);
+      cp.z = o.z + dz / dd * (o.r + 1.7);
+    }
+  }
+  camera.position.set(cp.x, Math.max(ey, heightAt(cp.x, cp.z) + 1.3), cp.z);
+  camera.lookAt(player.pos.x, y + 1.5 - cam.pitch * 0.6, player.pos.z);
+
+  const wantFov = photo.on ? photo.fov : 52;
+  if (Math.abs(camera.fov - wantFov) > 0.01) {
+    camera.fov = damp(camera.fov, wantFov, 8, dt);
+    camera.updateProjectionMatrix();
+  }
+}
+
+/* ============================================================
+   25 · sky / light per frame
+============================================================ */
+const _fog = new THREE.Color();
+function updateSky(dt) {
+  for (const k of ["fog", "light", "sat", "rain", "snow", "wet", "wind", "cloud", "out"])
+    wx[k] = damp(wx[k], wx.target[k], 0.9, dt);
+  wx.id = wx.target.id; wx.name = wx.target.name;
+
+  const s = skyAt(time.h);
+  const lightMul = wx.light;
+  const gloom = lerp(1, lightMul, 0.55);
+
+  skyU.uTop.value.copy(s.top).lerp(_cA.setHex(0x7d868c), (1 - wx.sat) * 0.75).multiplyScalar(gloom);
+  skyU.uHorizon.value.copy(s.hor).lerp(_cA.setHex(0x9aa4a6), (1 - wx.sat) * 0.65).multiplyScalar(gloom);
+  skyU.uGround.value.copy(s.gnd);
+  skyU.uSunCol.value.copy(s.sun);
+  skyU.uSunI.value = s.i * lightMul * 0.5;
+  skyU.uNight.value = s.night * clamp(1.4 - wx.fog / 3, 0, 1);
+  skyU.uHaze.value = clamp(wx.fog / 7, 0, 1);
+  cloudU.uLit.value.copy(s.cc).multiplyScalar(gloom);
+  cloudU.uShade.value.copy(s.cd).multiplyScalar(gloom);
+  cloudU.uBase.value.copy(s.cd).lerp(_cA.setHex(0x8fa6c4), 0.55).multiplyScalar(gloom);
+  cloudU.uRim.value.copy(s.sun);
+  cloudU.uOpacity.value = clamp(0.55 + wx.cloud * 0.35, 0, 1);
+  cloudMesh.position.x = Math.sin(now * 0.004) * 60 - now * 0.35;
+  cloudMesh.position.z = Math.cos(now * 0.003) * 40;
+
+  const ang = (time.h / 24) * Math.PI * 2 - Math.PI / 2;
+  const el = Math.sin((time.h - 5.5) / 14.5 * Math.PI);
+  const dir = V3(Math.cos(ang) * 0.85, el * 0.95, Math.sin(ang) * 0.55).normalize();
+  skyU.uSunDir.value.copy(dir);
+  cloudU.uSunDir.value.copy(dir);
+  const lightDir = V3(dir.x, Math.max(el * 0.95, 0.18), dir.z).normalize();
+  sun.position.copy(player.pos).addScaledVector(lightDir, 130);
+  sun.target.position.copy(player.pos);
+  sun.color.copy(s.sun);
+  sun.intensity = s.i * lightMul;
+  sun.castShadow = s.i * lightMul > 0.35 && wx.fog < 2.2;
+
+  // the rim comes from behind and slightly across — the anime backlight
+  rim.position.copy(player.pos).addScaledVector(V3(-lightDir.x, 0.55, -lightDir.z).normalize(), 90);
+  rim.target.position.copy(player.pos);
+  rim.color.copy(s.top).lerp(_cA.setHex(0xdff0ff), 0.5);
+  rim.intensity = lerp(0.35, 1.35, clamp(s.i / 2.6, 0, 1)) * lightMul;
+
+  hemi.intensity = s.amb * 1.55 * gloom * lerp(1, 1.4, clamp(wx.fog / 4, 0, 1));
+  hemi.color.copy(s.hor).lerp(s.top, 0.55).lerp(_cA.setHex(0xa8bcc8), 0.2);
+  hemi.groundColor.copy(s.gnd).lerp(_cA.setHex(0x5d6a4a), 0.4);
+  fill.color.copy(s.top).lerp(_cA.setHex(0xc8c4ae), 0.6);
+  fill.intensity = lerp(0.24, 0.62, s.amb) * gloom;
+
+  _fog.copy(s.fog).lerp(_cA.setHex(0xb0b8b4), (1 - wx.sat) * 0.6);
+  scene.fog.color.copy(_fog);
+  scene.fog.density = s.fd * wx.fog * 0.32;   // you can see a long way up here
+  renderer.toneMappingExposure = s.ex * lerp(1, 0.9, clamp(wx.fog / 6, 0, 1));
+
+  const dark = clamp(s.night + (1 - clamp(s.i / 1.6, 0, 1)) * 0.8, 0, 1);
+  for (const c of CLIENTS) c.lamp.material.color.setHex(dark > 0.4 ? 0xffd79a : 0x8a7f6a);
+
+  groundMat.color.setScalar(SEASONS[world.season % 4].grass * lerp(1, 0.82, wx.wet));
+  waterMat.color.copy(s.hor).lerp(_cA.setHex(0x2f6f86), 0.72);
+  windU.value = wx.wind;
+  timeU.value = now;
+
+  // the tarn catches the sky; the stream just runs
+  waterMat.opacity = 0.72 + wx.cloud * 0.06;
+}
+
+/* ============================================================
+   26 · HUD
+============================================================ */
+function setMeter(id, v) {
+  const el = $(id);
+  el.querySelector(".fill").style.width = (v * 100).toFixed(0) + "%";
+  el.classList.toggle("low", v < 0.32);
+}
+function updateHUD(dt) {
+  focus = findFocus();
+  const pr = $("prompt");
+  if (focus && !photo.on) { pr.classList.add("on"); $("promptText").textContent = focus.label; }
+  else pr.classList.remove("on");
+
+  if (walk.dog) {
+    const d = walk.dog;
+    setMeter("mEnergy", d.energy); setMeter("mWater", d.water); setMeter("mCalm", d.calm);
+    $("tensionFill").style.width = (d.tension * 100).toFixed(0) + "%";
+    $("tensionFill").style.background = d.tension > 0.7 ? "#f2c777" : "rgba(246,243,231,.6)";
+  }
+  if (whisperT > 0) { whisperT -= dt; if (whisperT <= 0) $("whisper").classList.remove("on"); }
+  if (photo.on) {
+    $("finderInfo").textContent =
+      `${Math.round(1200 / photo.fov)}mm · ${PLACE_NAME[biomeAt(player.pos.x, player.pos.z)] || "the valley"} · ${Math.floor(time.h)}:${Math.floor(time.h % 1 * 60).toString().padStart(2, "0")}`;
+  }
+}
+
+let noticeT = 24;
+const NOTICES = [
+  () => `A hawk turns twice overhead and doesn't flap once.`,
+  () => `The wind comes up through the grass in one long wave and passes.`,
+  () => `Somewhere below, water going over stones.`,
+  () => `A pine cone drops. Nothing else happens.`,
+  () => `The light moves off the far hill like someone drawing a sheet back.`,
+  () => `Something small goes through the undergrowth, fast, and is gone.`,
+  () => `You can smell the rain that hasn't arrived yet.`,
+];
+function updateNotices(dt) {
+  noticeT -= dt;
+  if (noticeT > 0 || whisperT > 0 || photo.on) return;
+  noticeT = rr(38, 80);
+  if (rnd() < 0.55) whisper(pick(NOTICES)());
+}
+
+/* ============================================================
+   27 · loop
+============================================================ */
+const clock = new THREE.Clock();
+let now = 0, started = false, SUBSTEPS = 1;
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta() || 0.016, 0.05);
+  now += dt;
+
+  if (started) {
+    for (let i = 0; i < SUBSTEPS; i++) {
+      setHour(time.h + dt * time.flow, true);
+      updatePlayer(dt);
+      if (walk.dog) { updateDog(walk.dog, dt); walk.t += dt; }
+      updateDeer(dt);
+      updateHikers(dt);
+      updateNotices(dt);
+      if (resting > 0) resting -= dt;
+    }
+    drawLeash(walk.dog);
+    grassCool -= dt;
+    if (grassCool <= 0) { updateGrass(); grassCool = 0.35; }
+    updateFlits(dt);
+    updateHUD(dt * SUBSTEPS);
+    audio.updateWater(dt);
+  } else {
+    // drift slowly up the valley toward the headwall
+    const a = now * 0.035;
+    const z = 300 - (now * 6) % 700;
+    camera.position.set(streamXAt(z) + Math.sin(a) * 90, floorYAt(z) + 120, z);
+    camera.lookAt(streamXAt(z - 420), floorYAt(z - 420) + 180, z - 420);
+    setHour(time.h + dt * 0.02, true);
+  }
+  updateSky(dt);
+  updatePrecip(dt);
+  sky.position.copy(camera.position);
+  renderer.render(scene, camera);
+}
+frame();
+
+/* ============================================================
+   28 · begin
+============================================================ */
+function begin() {
+  if (started) return;
+  started = true;
+  $("title").classList.add("gone");
+  setTimeout(() => $("title").style.display = "none", 1500);
+  audio.wake();
+  audio.setStation(1);
+  const c = CLIENTS[0];
+  player.pos.set(c.door.x + 6, 0, c.door.z + 6);
+  cam.tYaw = cam.yaw = Math.atan2(c.door.x - player.pos.x, c.door.z - player.pos.z);
+  updateGrass(true);
+  const part = time.h < 5 ? "before light" : time.h < 12 ? "morning" : time.h < 17.5 ? "afternoon" : time.h < 21 ? "evening" : "night";
+  setTimeout(() => whisper(`${SEASONS[world.season % 4].name}, ${part}. ${c.name}'s door is the one with the lantern.`), 1400);
+  setInterval(persist, 20000);
+}
+$("begin").addEventListener("click", begin);
+
+setHour(time.h, true);
+setWeather(0, true);
+$("dialStrip").children[0].classList.add("on");
+
+/* ---------- debug hooks ---------- */
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has("steps")) SUBSTEPS = clamp(parseInt(q.get("steps"), 10) || 1, 1, 12);
+  if (q.has("go")) begin();
+  if (q.has("h")) setHour(parseFloat(q.get("h")), true);
+  if (q.has("wx")) {
+    const i = WEATHER.findIndex(w => w.id === q.get("wx"));
+    if (i >= 0) setWeather(i, true);
+  }
+  if (q.has("at")) { const [x, z] = q.get("at").split(",").map(Number); player.pos.set(x, 0, z); }
+  if (q.has("dog")) {
+    begin();
+    const c = CLIENTS.find(x => x.id === q.get("dog")) || CLIENTS[0];
+    player.pos.set(c.door.x + 2, 0, c.door.z + 2);
+    setTimeout(() => startWalk(c), 300);
+  }
+  window.__game = { THREE, player, walk, rep, time, wx, cam, camera, scene, stepBlocked, waterDepth, COLLIDE, FACES, DOGFACES, setExpr, setHour, setWeather, CLIENTS, startWalk, begin,
+                    biomeAt, heightAt, snowAt, slopeAt, TRAILS, TARN, HAMLET, VALLEY, deer, hikers, audio, STATIONS,
+                    streamXAt, floorYAt };
+}
+</script>
+</body>
+</html>

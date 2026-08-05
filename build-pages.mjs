@@ -19,6 +19,7 @@ mkdirSync(join(out, "vendor"), { recursive: true });
 
 // games that pull three.js and need their import map rewritten
 const GAMES = [
+  { file: "alpine.html", out: "alpine.html" },
   { file: "trail.html", out: "trail.html" },
   { file: "city.html", out: "city.html" },
   // the original tiny-planet game; renamed because index.html is the front page
