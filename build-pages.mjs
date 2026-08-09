@@ -10,7 +10,7 @@
  * having a bad day. One 660KB copy is shared by both games.
  */
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
-import { dirname, resolve, join } from "node:path";
+import { dirname, resolve, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,6 +19,7 @@ mkdirSync(join(out, "vendor"), { recursive: true });
 
 // games that pull three.js and need their import map rewritten
 const GAMES = [
+  { file: "real.html", out: "real.html" },
   { file: "alpine.html", out: "alpine.html" },
   { file: "trail.html", out: "trail.html" },
   { file: "city.html", out: "city.html" },
@@ -29,7 +30,26 @@ const GAMES = [
 const STATIC = [{ file: "poc.html", out: "poc.html" }];
 
 cpSync(resolve(here, "node_modules/three/build/three.module.min.js"), join(out, "vendor/three.module.min.js"));
-cpSync(resolve(here, "node_modules/three/examples/jsm/utils/BufferGeometryUtils.js"), join(out, "vendor/BufferGeometryUtils.js"));
+
+/**
+ * Copy an addon and everything it imports, keeping the jsm layout so
+ * `three/addons/` can map straight onto `vendor/`. The whole jsm tree is 23MB
+ * and we need a handful of files, so walk the dependency graph instead.
+ */
+const JSM = resolve(here, "node_modules/three/examples/jsm");
+const copied = new Set();
+function vendorAddon(rel) {
+  if (copied.has(rel)) return;
+  copied.add(rel);
+  const src = readFileSync(join(JSM, rel), "utf8");
+  mkdirSync(dirname(join(out, "vendor", rel)), { recursive: true });
+  cpSync(join(JSM, rel), join(out, "vendor", rel));
+  for (const m of src.matchAll(/(?:^|[\s;])(?:import|export)[\s\S]*?from\s*['"]([^'"]+)['"]/g)) {
+    const spec = m[1];
+    if (spec === "three" || !spec.startsWith(".")) continue;    // bare specifiers resolve via the import map
+    vendorAddon(posix.normalize(posix.join(posix.dirname(rel), spec)));
+  }
+}
 
 const IMPORTMAP = `<script type="importmap">
 { "imports": {
@@ -43,8 +63,7 @@ for (const g of GAMES) {
   const before = html;
   html = html.replace(/<script type="importmap">[\s\S]*?<\/script>/, IMPORTMAP);
   if (html === before) throw new Error(`${g.file}: no import map to rewrite`);
-  // the addons prefix maps to vendor/, so flatten the utils path
-  html = html.replace('"three/addons/utils/BufferGeometryUtils.js"', '"three/addons/BufferGeometryUtils.js"');
+  for (const m of html.matchAll(/from "three\/addons\/([^"]+)"/g)) vendorAddon(m[1]);
   // the originals also pull a webfont; the site should not depend on one
   html = html.replace(/<link rel="preconnect"[^>]*>\s*/g, "")
              .replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\s*/g, "");
@@ -58,6 +77,8 @@ for (const f of STATIC) {
   console.log(`${f.file} -> ${f.out}  (no dependencies)`);
 }
 
+// the photoreal build needs its HDRIs, textures and rigged models
+cpSync(resolve(here, "assets"), join(out, "assets"), { recursive: true });
 writeFileSync(join(out, ".nojekyll"), "");
 writeFileSync(join(out, "index.html"), readFileSync(resolve(here, "landing.html"), "utf8"));
 console.log(`site written to ${out}`);
