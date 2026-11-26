@@ -113,6 +113,43 @@
   #mapWrap { text-align: center; }
   #mapNote { margin-top: 16px; font-size: 14px; color: rgba(246,243,231,.62); letter-spacing: .3px; }
 
+  /* the settings menu — the one path through the game that needs no pointer */
+  #menuWrap { width: min(520px, 88vw); }
+  #menuWrap h2 { font-size: 15px; letter-spacing: 3px; text-transform: uppercase; font-weight: 400;
+                 color: rgba(246,243,231,.6); margin-bottom: 22px; text-align: center; font-family: ui-monospace, monospace; }
+  .mrow { display: flex; align-items: center; justify-content: space-between; gap: 18px;
+          padding: 13px 18px; border-radius: 4px; cursor: pointer;
+          color: rgba(246,243,231,.72); font-size: 17px; letter-spacing: .4px;
+          border: 1px solid transparent; }
+  .mrow .mval { font-family: ui-monospace, monospace; font-size: 15px; color: rgba(246,243,231,.56); white-space: nowrap; }
+  .mrow.sel { background: rgba(246,243,231,.10); border-color: rgba(246,243,231,.28); color: var(--paper); }
+  .mrow.sel .mval { color: var(--paper); }
+  .mrow.sel .mval::before { content: "◄ "; opacity: .65; }
+  .mrow.sel .mval::after  { content: " ►"; opacity: .65; }
+  .mrow.sel .mval.noadj::before, .mrow.sel .mval.noadj::after { content: ""; }
+  #menuHint { margin-top: 20px; text-align: center; font-size: 12px; letter-spacing: 1.4px;
+              text-transform: uppercase; color: rgba(246,243,231,.40); font-family: ui-monospace, monospace; }
+
+  /* Picked up a controller? You are probably further from the screen.
+     Scale the HUD and keep clear of TV overscan. */
+  body.tv #hud { transform: scale(1.35); transform-origin: 50% 100%; }
+  body.tv #whisper { font-size: 21px; bottom: 112px; }
+  body.tv #prompt { font-size: 19px; bottom: 74px; }
+  body.tv .key { font-size: 14px; padding: 4px 11px; }
+  body.tv .meter { width: 46px; }
+  body.tv .meter .lab { font-size: 12px; }
+  body.tv .meter .bar { height: 3px; }
+  body.tv #tension { height: 5px; width: 240px; }
+  body.tv .dial .cap { font-size: 12px; }
+  body.tv #radioName { font-size: 15px; }
+  body.tv #radioName small { font-size: 12px; }
+  body.tv .sheet .close { font-size: 15px; top: 40px; right: 48px; }
+  body.tv #finder .info { font-size: 14px; }
+  body.tv #wall figcaption { font-size: 13px; }
+  body.tv #keys { font-size: 16px; }
+  body.tv .mrow { font-size: 20px; padding: 16px 22px; }
+  body.tv #menuHint { font-size: 14px; }
+
   #albumWrap { width: min(880px, 90vw); }
   #albumWrap h2 { font-size: 15px; letter-spacing: 3px; text-transform: uppercase; font-weight: 400; color: rgba(246,243,231,.6); margin-bottom: 20px; text-align: center; font-family: ui-monospace, monospace; }
   #wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; max-height: 66vh; overflow-y: auto; padding: 4px; }
@@ -175,7 +212,7 @@
 
 <div id="hud">
   <div id="whisper"></div>
-  <div id="prompt"><span class="key">E</span><span id="promptText"></span></div>
+  <div id="prompt"><span class="key" id="promptKey">E</span><span id="promptText"></span></div>
 
   <div id="care">
     <div class="meter" id="mEnergy"><div class="lab">rest</div><div class="bar"><div class="fill"></div></div></div>
@@ -237,6 +274,11 @@
 <div class="sheet" id="albumSheet">
   <span class="close" data-close="albumSheet">P · close</span>
   <div id="albumWrap"><h2>the shelf by the window</h2><div id="wall"></div></div>
+</div>
+
+<div class="sheet" id="menuSheet">
+  <span class="close" data-close="menuSheet">close</span>
+  <div id="menuWrap"><h2>the walk</h2><div id="menuRows"></div><div id="menuHint"></div></div>
 </div>
 
 <div id="title">
@@ -1945,9 +1987,9 @@ function dogBody(coat, accent, size) {
    bounding box rather than guessed.
 ============================================================ */
 const gltfLoader = new GLTFLoader();
-const MODELS = { fox: null, soldier: null };
-const pending = { fox: [], soldier: [] };
-const MODEL_YAW = { fox: Math.PI, soldier: Math.PI };
+const MODELS = { fox: null, walker: null };
+const pending = { fox: [], walker: [] };
+const MODEL_YAW = { fox: Math.PI, walker: Math.PI };
 
 function attachModel(group, kind, targetH, tint) {
   const src = MODELS[kind];
@@ -1968,7 +2010,15 @@ function attachModel(group, kind, targetH, tint) {
     o.castShadow = true; o.receiveShadow = true;
     o.frustumCulled = false;                       // skinned bounds go stale while animating
     o.material = o.material.clone();
-    if (kind === "soldier") o.material.color.multiplyScalar(0.86);   // knock the military palette back
+    if (kind === "walker") {
+      // the model has two materials: the joint caps read as skin, the body
+      // panels as clothing. Tinting them is what turns a grey mannequin into
+      // somebody out for a walk.
+      const joints = /joint/i.test(o.material.name || "");
+      o.material.color.setHex(joints ? WALKER_JOINT : (tint !== undefined ? tint : WALKER_CLOTH));
+      o.material.roughness = joints ? 0.9 : 0.88;
+      o.material.metalness = 0;
+    }
     // Tinting only multiplies, so it can darken the fox's fur texture but
     // never lighten it. Keeping the real texture is the more photographic
     // choice; the cost is that every dog wears the same coat.
@@ -1976,6 +2026,7 @@ function attachModel(group, kind, targetH, tint) {
     // the models arrive after the scene is built, so they need the haze too
     o.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
   });
+  if (kind === "walker") dressWalker(inst, tint);
   for (const c of group.children) c.visible = false;   // stand-in keeps animating, unseen
   group.add(inst);
   const mixer = new THREE.AnimationMixer(inst);
@@ -2005,16 +2056,82 @@ function driveModel(group, speed, dt) {
   }
   u.mixer.update(dt);
 }
+
+/* Hang something on a bone. The rig is authored in centimetres under a root
+   scaled by about a hundredth, so anything parented to a bone has to be
+   divided by that bone's world scale or a hat comes out the size of a hill.
+   Sizes below are therefore in real metres. */
+function attachProp(root, boneName, mesh, offset) {
+  let bone = null;
+  root.traverse(o => { if (!bone && o.isBone && o.name === boneName) bone = o; });
+  if (!bone) return null;
+  root.updateMatrixWorld(true);
+  const s = bone.getWorldScale(new THREE.Vector3()).x || 1;
+  const inv = 1 / s;
+  mesh.scale.multiplyScalar(inv);
+  mesh.position.set(offset[0] * inv, offset[1] * inv, offset[2] * inv);
+  bone.add(mesh);
+  return mesh;
+}
+
+/* A cap and a shoulder bag. The model arrives as a bare mannequin, and these
+   two props are most of what makes it read as somebody out walking a dog
+   rather than a figure drawing. */
+function dressWalker(inst, cloth) {
+  const capMat = toon(0x8a5f3c, { roughness: 0.9 });
+  const bagMat = toon(0x4f4334, { roughness: 0.92 });
+  const strapMat = toon(0x3d3429, { roughness: 0.92 });
+
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+  cap.castShadow = true;
+  attachProp(inst, "mixamorigHead", cap, [0, 0.09, 0.012]);
+  const peak = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 12, 1, false, 0, Math.PI), capMat);
+  peak.castShadow = true;
+  const p = attachProp(inst, "mixamorigHead", peak, [0, 0.082, 0.055]);
+  if (p) p.rotation.y = Math.PI;
+
+  const bag = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.09), bagMat);
+  bag.castShadow = true;
+  const b = attachProp(inst, "mixamorigSpine", bag, [-0.17, -0.1, -0.02]);
+  if (b) b.rotation.z = 0.18;
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 6, 16, Math.PI * 1.1), strapMat);
+  strap.castShadow = true;
+  const st = attachProp(inst, "mixamorigSpine1", strap, [0, 0.06, 0.01]);
+  if (st) { st.rotation.x = Math.PI / 2; st.rotation.z = 0.5; }
+}
+/* The walker used to be a soldier in body armour, which is no kind of dog
+   walker. Replacing him turned out to be a lesson in what you cannot do with
+   borrowed animation.
+
+   The obvious candidate was a textured character who ships with only a dance
+   and a T-pose, so the plan was to lend her the soldier's walk. Both are
+   Mixamo rigs with matching bone names, so the clips bind — but a clip's
+   local rotations are relative to the rest pose they were authored on, and
+   these two differ. Bound naively the head ended up BELOW the hips with the
+   whole figure collapsed under the ground; retargetClip lifted it back above
+   ground but still inverted. Both were measured from bone world positions,
+   not guessed at from the picture.
+
+   So the character here is the one that carries its own walk, run and idle,
+   and no clip crosses a skeleton boundary. It also brings a nod and a head
+   shake, which the greeting system can use. It arrives untextured, so the
+   clothing below is ours. */
+/* The model's second material is a set of ball joints at the waist, elbows
+   and knees. Left as skin they read as gaps in the clothing, so they are
+   tinted a shade under the coat and the figure reads as one clothed body. */
+const WALKER_CLOTH = 0x6f6550;
+const WALKER_JOINT = 0x554c3c;
+
 function loadModels() {
   gltfLoader.load("assets/models/fox.glb", g => {
     MODELS.fox = g;
     for (const e of pending.fox) attachModel(e[0], "fox", e[1], e[2]);
     pending.fox.length = 0;
   });
-  gltfLoader.load("assets/models/soldier.glb", g => {
-    MODELS.soldier = g;
-    for (const e of pending.soldier) attachModel(e[0], "soldier", e[1], e[2]);
-    pending.soldier.length = 0;
+  gltfLoader.load("assets/models/walker.glb", g => {
+    MODELS.walker = g;
+    for (const e of pending.walker) attachModel(e[0], "walker", e[1], e[2]);
+    pending.walker.length = 0;
   });
 }
 
@@ -2026,7 +2143,7 @@ const player = {
   g: person(0x5c8f7a, 0x3d4652, SKIN[1], HAIR[1]), bob: 0,
 };
 scene.add(player.g);
-attachModel(player.g, "soldier", 1.78);
+attachModel(player.g, "walker", 1.74);
 const cam = { yaw: 0.5, pitch: -0.10, dist: 12, tYaw: 0.5, tPitch: -0.10, tDist: 12 };
 
 const keys = {};
@@ -2070,6 +2187,130 @@ addEventListener("pointermove", e => {
 });
 addEventListener("pointerup", e => { if (stick && e.pointerId === stick.id) stick = null; });
 if ("ontouchstart" in window) $("touch").style.display = "block";
+
+/* ============================================================
+   11b · the controller
+   Standard mapping, polled once a frame. Movement and look are analog on
+   purpose: this is a game about walking slowly, and a stick that is either
+   off or sprinting would wreck that. The curve below is cubic, so a small
+   lean gives a genuinely slow walk and you have to push to stride out.
+============================================================ */
+const BTN = {
+  cross: 0, circle: 1, square: 2, triangle: 3,
+  l1: 4, r1: 5, l2: 6, r2: 7,
+  share: 8, options: 9, l3: 10, r3: 11,
+  up: 12, down: 13, left: 14, right: 15,
+};
+const pad = {
+  on: false,            // a pad is connected and has been touched
+  index: null,
+  move: { x: 0, y: 0 }, // analog, already curved
+  look: { x: 0, y: 0 },
+  grip: 0,              // L2 — how hard the lead is held, 0..1
+  stride: 0,            // R2
+  prev: [],
+  rumbleAt: 0,
+};
+addEventListener("gamepadconnected", e => { pad.index = e.gamepad.index; refreshPrompts(); });
+addEventListener("gamepaddisconnected", () => {
+  pad.index = null; pad.on = false;
+  pad.move.x = pad.move.y = pad.look.x = pad.look.y = pad.grip = pad.stride = 0;
+  refreshPrompts();
+});
+
+/* a radial deadzone, then a cubic curve — per-axis deadzones make diagonals
+   feel like they snap, which is exactly wrong for strolling */
+function stickVec(ax, ay, out) {
+  const len = Math.hypot(ax, ay);
+  if (len < 0.18) { out.x = out.y = 0; return out; }
+  const t = Math.min(1, (len - 0.18) / (1 - 0.18));
+  const curved = t * t * t * 0.55 + t * 0.45;
+  out.x = (ax / len) * curved;
+  out.y = (ay / len) * curved;
+  return out;
+}
+const trigger = v => (v < 0.06 ? 0 : (v - 0.06) / 0.94);
+
+function pollPad(dt) {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let g = pad.index !== null ? pads[pad.index] : null;
+  if (!g) { for (const p of pads) if (p && p.connected) { g = p; pad.index = p.index; break; } }
+  if (!g) return;
+
+  const ax = g.axes || [], bt = g.buttons || [];
+  const held = i => !!(bt[i] && bt[i].pressed);
+  const val = i => (bt[i] ? bt[i].value : 0);
+
+  stickVec(ax[0] || 0, ax[1] || 0, pad.move);
+  stickVec(ax[2] || 0, ax[3] || 0, pad.look);
+  pad.grip = trigger(Math.max(val(BTN.l2), held(BTN.l2) ? 1 : 0));
+  pad.stride = trigger(Math.max(val(BTN.r2), held(BTN.r2) ? 1 : 0));
+
+  // the first real input is what decides the UI is being driven by a pad
+  if (!pad.on && (Math.abs(pad.move.x) + Math.abs(pad.move.y) + pad.grip + pad.stride > 0.02
+                  || bt.some(b => b && b.pressed))) {
+    pad.on = true;
+    refreshPrompts();
+  }
+
+  // look, framed as a rate so it does not depend on frame time
+  if (pad.look.x || pad.look.y) {
+    cam.tYaw -= pad.look.x * 2.6 * dt;
+    cam.tPitch = clamp(cam.tPitch + pad.look.y * 1.7 * dt, -0.55, 0.95);
+  }
+
+  // edges — every action routes through the keyboard handler so there is
+  // exactly one place that knows what any of these things do
+  const press = i => held(i) && !pad.prev[i];
+  if (menu.open) {
+    if (press(BTN.up)) menuMove(-1);
+    if (press(BTN.down)) menuMove(1);
+    if (press(BTN.left)) menuAdjust(-1);
+    if (press(BTN.right)) menuAdjust(1);
+    if (press(BTN.cross)) menuActivate();
+    if (press(BTN.circle) || press(BTN.options)) closeMenu();
+  } else if (!started) {
+    if (press(BTN.cross) || press(BTN.options)) begin();
+  } else {
+    if (press(BTN.cross)) onKey("e");
+    if (press(BTN.square)) onKey("f");
+    if (press(BTN.triangle)) onKey("c");
+    if (press(BTN.circle)) onKey("escape");
+    if (press(BTN.l1)) audio.setStation((audio.station + STATIONS.length - 1) % STATIONS.length);
+    if (press(BTN.r1)) audio.setStation((audio.station + 1) % STATIONS.length);
+    if (press(BTN.left)) onKey("m");
+    if (press(BTN.right)) onKey("p");
+    if (press(BTN.options)) openMenu();
+    if (held(BTN.up) || held(BTN.down)) {
+      const d = (held(BTN.down) ? 1 : 0) - (held(BTN.up) ? 1 : 0);
+      if (photo.on) photo.fov = clamp(photo.fov + d * 26 * dt, 18, 78);
+      else cam.tDist = clamp(cam.tDist + d * 11 * dt, 3.4, 26);
+    }
+  }
+  for (let i = 0; i < bt.length; i++) pad.prev[i] = held(i);
+}
+
+/* The lead, felt. A low rumble that rises as the rope comes tight is the
+   best thing a controller adds to a game whose heart is a piece of rope.
+   Effects are time-boxed, so this is re-issued rather than set once. */
+function padRumble(tension, dt) {
+  if (!pad.on || pad.index === null) return;
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const g = pads[pad.index];
+  const act = g && g.vibrationActuator;
+  if (!act || !act.playEffect) return;          // absent on plenty of pads
+  if (now < pad.rumbleAt) return;
+  pad.rumbleAt = now + 0.18;
+  const t = clamp(tension, 0, 1);
+  if (t < 0.12) return;
+  try {
+    act.playEffect("dual-rumble", {
+      duration: 200, startDelay: 0,
+      strongMagnitude: Math.min(0.55, t * 0.55),
+      weakMagnitude: Math.min(0.30, t * t * 0.42),
+    });
+  } catch { /* some implementations throw rather than simply lack it */ }
+}
 
 /* ============================================================
    12 · dogs and their people
@@ -2170,7 +2411,11 @@ function nearest(list, x, z, max) {
   }
   return best;
 }
-const holdKey = () => !!keys[" "];
+/* How hard the lead is being held, 0..1. Space is all or nothing; a trigger
+   is graded, which is the whole point — a light hold steadies the dog, a firm
+   one reins it in, and you can feel the difference through the rope. */
+const holdAmt = () => Math.max(keys[" "] ? 1 : 0, pad.grip);
+const holdKey = () => holdAmt() > 0.12;
 
 /* ---------- how a dog answers you: gestures, not dialogue ----------
    A gesture is a short-lived pose that layers on top of the walk cycle, so
@@ -2286,7 +2531,7 @@ function updateDog(d, dt) {
   const dx = desired.x - d.pos.x, dz = desired.z - d.pos.z;
   const dl = Math.hypot(dx, dz) || 1;
   const arrive = clamp(dl / 1.5, 0, 1);
-  const heldBack = holdKey() ? 0.42 : 1;
+  const heldBack = lerp(1, 0.42, holdAmt());     // graded, not a switch
   d.vel.x = damp(d.vel.x, dx / dl * speed * arrive * heldBack, 8, dt);
   d.vel.z = damp(d.vel.z, dz / dl * speed * arrive * heldBack, 8, dt);
   const dox = d.pos.x, doz = d.pos.z;
@@ -2310,7 +2555,7 @@ function updateDog(d, dt) {
   d.tension = damp(d.tension, clamp(strain * (0.45 + clamp(outward / (a.pace * 1.4), 0, 1) * 0.85), 0, 1), 6, dt);
   if (ld > L) {
     const over = ld - L;
-    const grip = holdKey() ? 0.88 : 0.52;
+    const grip = lerp(0.52, 0.88, holdAmt());
     d.pos.x -= ux * over * grip;
     d.pos.z -= uz * over * grip;
     const tow = over * (1 - grip) * (0.6 + a.pull);
@@ -2318,7 +2563,7 @@ function updateDog(d, dt) {
     player.pos.z += uz * tow;
     moveOn(player.pos, 0.4);
     d.tension = Math.max(d.tension, clamp(0.55 + outward * 0.35, 0, 1));
-    if (holdKey()) d.vel.multiplyScalar(0.7);
+    d.vel.multiplyScalar(lerp(1, 0.7, holdAmt()));
   }
   if (holdKey()) d.hold += dt; else d.hold = 0;
 
@@ -2468,7 +2713,7 @@ for (let i = 0; i < 8; i++) {
   const k = Math.floor(rnd() * (tr.pts.length - 1));
   const p = { g, tr, seg: k, u: rnd(), dir: rnd() < .5 ? 1 : -1, sp: rr(0.9, 1.6), phase: rr(0, 6.3), out: rnd(), x: 0, z: 0, yaw: 0, met: 0 };
   scene.add(g);
-  attachModel(g, "soldier", 1.75);
+  attachModel(g, "walker", 1.72);
   // some of them have a dog of their own — someone for yours to meet
   if (i % 5 < 2) {
     const coat = pick([0xb8a68f, 0x6b5a48, 0x3a3530, 0xd8c9ae, 0x8a6a4a, 0xe0d4bc]);
@@ -3118,9 +3363,28 @@ const HIKER_LINES = [
 ];
 
 function onKey(k) {
+  // the title screen used to need a mouse click to get past
+  if (!started) {
+    if (k === "enter" || k === " " || k === "e") begin();
+    return;
+  }
+  if (menu.open) {
+    if (k === "arrowup" || k === "w") { menuMove(-1); return; }
+    if (k === "arrowdown" || k === "s") { menuMove(1); return; }
+    if (k === "arrowleft" || k === "a") { menuAdjust(-1); return; }
+    if (k === "arrowright" || k === "d") { menuAdjust(1); return; }
+    if (k === "enter" || k === " ") { menuActivate(); return; }
+    if (k === "escape" || k === "tab") { closeMenu(); return; }
+    return;                                  // modal: nothing else gets through
+  }
   if (k === "m") { toggleSheet("mapSheet"); drawMap(); return; }
   if (k === "p") { toggleSheet("albumSheet"); drawWall(); return; }
-  if (k === "escape") { closeSheets(); if (photo.on) togglePhoto(); return; }
+  if (k === "escape") {
+    if (photo.on) { togglePhoto(); return; }
+    const anySheet = document.querySelector(".sheet.on");
+    if (anySheet) { closeSheets(); return; }
+    openMenu(); return;
+  }
   if (k === "c") { togglePhoto(); return; }
   if (k >= "1" && k <= "4") { audio.setStation(+k - 1); return; }
   if (k === "t") { setWeather(wx.idx + 1); return; }
@@ -3435,12 +3699,129 @@ function drawWall() {
   w.innerHTML = photos.slice().reverse().map(p =>
     `<figure style="--r:${(Math.random() * 2.4 - 1.2).toFixed(2)}deg"><img src="${p.src}" alt=""><figcaption>${p.cap}</figcaption></figure>`).join("");
 }
+/* Every place the UI names an input, named once. When a pad is picked up the
+   whole interface stops talking about keys it no longer has. */
+const GLYPH = {
+  move:   ["W A S D", "left stick"],
+  look:   ["drag", "right stick"],
+  lead:   ["SPACE", "L2"],
+  act:    ["E", "✕"],
+  camera: ["C", "△"],
+  album:  ["P", "▷"],
+  map:    ["M", "◁"],
+  radio:  ["1-4", "L1 / R1"],
+  menu:   ["ESC", "options"],
+  close:  ["ESC", "○"],
+  quality:["Q", "options → graphics"],
+};
+const glyph = a => (GLYPH[a] || ["", ""])[pad.on ? 1 : 0];
+
+function refreshPrompts() {
+  const p = $("promptKey");
+  if (p) p.textContent = glyph("act");
+  const legend = $("keys");
+  if (legend) {
+    legend.innerHTML = [
+      [glyph("move"), pad.on ? "walk &nbsp;·&nbsp; <b>R2</b> to stride out" : "walk &nbsp;·&nbsp; hold <b>shift</b> to stride out"],
+      [glyph("look"), "look around"],
+      [glyph("lead"), "hold the lead steady — the heart of it"],
+      [glyph("act"), "knock, sit, fill a bowl, crouch down"],
+      [glyph("camera"), `camera &nbsp;·&nbsp; <b>${glyph("album")}</b> the shelf of photographs`],
+      [glyph("map"), "the map you're drawing as you go"],
+      [glyph("radio"), `the radio &nbsp;·&nbsp; <b>${glyph("menu")}</b> for sky, weather and graphics`],
+    ].map(([k, t]) => `<span class="key">${k}</span><span>${t}</span>`).join("");
+  }
+  const mc = document.querySelector('[data-close="mapSheet"]');
+  if (mc) mc.textContent = `${glyph("map")} · close`;
+  const ac = document.querySelector('[data-close="albumSheet"]');
+  if (ac) ac.textContent = `${glyph("album")} · close`;
+  document.body.classList.toggle("tv", pad.on);
+  if (menu.open) drawMenu();
+}
+
+/* ============================================================
+   The menu
+   The sky and weather dials, the radio strip and the Begin button were all
+   mouse-only, which made the whole game unreachable from a controller. This
+   is the pointerless path to the same things: up/down to move, left/right to
+   change, cross or enter to act. It drives the existing functions — nothing
+   is reimplemented behind it.
+============================================================ */
+const menu = { open: false, i: 0, rows: [] };
+
+function menuRows() {
+  const hour = () => {
+    const h = Math.floor(time.h), m = Math.floor((time.h - h) * 60);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  };
+  return [
+    { label: "resume", value: () => "", noadj: true, act: closeMenu },
+    { label: "time of day", value: hour, adj: d => setHour((time.h + d * 0.5 + 24) % 24) },
+    { label: "weather", value: () => wx.target.name, adj: d => setWeather(wx.idx + d) },
+    { label: "the radio", value: () => STATIONS[audio.station].name,
+      adj: d => audio.setStation((audio.station + d + STATIONS.length) % STATIONS.length) },
+    { label: "graphics", value: () => QLEVEL,
+      adj: d => {
+        const i = clamp(TIER_ORDER.indexOf(QLEVEL) + d, 0, TIER_ORDER.length - 1);
+        autoQ.on = false; autoQ.settled = true;
+        applyTier(TIER_ORDER[i]);
+        try { localStorage.setItem("realQuality", TIER_ORDER[i]); } catch {}
+      } },
+    { label: "the map", value: () => "", noadj: true,
+      act: () => { closeMenu(); toggleSheet("mapSheet"); drawMap(); } },
+    { label: "photographs", value: () => "", noadj: true,
+      act: () => { closeMenu(); toggleSheet("albumSheet"); drawWall(); } },
+  ];
+}
+
+function drawMenu() {
+  const host = $("menuRows");
+  host.innerHTML = "";
+  menu.rows.forEach((r, i) => {
+    const row = document.createElement("div");
+    row.className = "mrow" + (i === menu.i ? " sel" : "");
+    const v = r.value();
+    row.innerHTML = `<span>${r.label}</span><span class="mval${r.noadj ? " noadj" : ""}">${v}</span>`;
+    row.addEventListener("click", () => { menu.i = i; menuActivate(); });
+    host.appendChild(row);
+  });
+  $("menuHint").textContent = pad.on
+    ? "d-pad move · ◄ ► change · ✕ select · ○ close"
+    : "arrows move · ← → change · enter select · esc close";
+}
+
+function openMenu() {
+  closeSheets();
+  menu.rows = menuRows();
+  menu.open = true;
+  $("menuSheet").classList.add("on");
+  drawMenu();
+}
+function closeMenu() { menu.open = false; $("menuSheet").classList.remove("on"); }
+function menuMove(d) {
+  menu.i = (menu.i + d + menu.rows.length) % menu.rows.length;
+  drawMenu();
+}
+function menuAdjust(d) {
+  const r = menu.rows[menu.i];
+  if (r && r.adj) { r.adj(d); drawMenu(); }
+}
+function menuActivate() {
+  const r = menu.rows[menu.i];
+  if (!r) return;
+  if (r.act) r.act(); else if (r.adj) r.adj(1);
+  if (menu.open) drawMenu();
+}
+
 function toggleSheet(id) {
   const el = $(id), was = el.classList.contains("on");
   closeSheets();
   if (!was) el.classList.add("on");
 }
-function closeSheets() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("on")); }
+function closeSheets() {
+  menu.open = false;
+  document.querySelectorAll(".sheet").forEach(s => s.classList.remove("on"));
+}
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closeSheets));
 
 /* ============================================================
@@ -3453,7 +3834,8 @@ function updatePlayer(dt) {
   if (keys["a"] || keys["arrowleft"]) mx -= 1;
   if (keys["d"] || keys["arrowright"]) mx += 1;
   if (stick) { mx += stick.x; mz -= stick.y; }
-  if (resting > 0) { mx = 0; mz = 0; }
+  if (pad.move.x || pad.move.y) { mx += pad.move.x; mz -= pad.move.y; }
+  if (resting > 0 || menu.open) { mx = 0; mz = 0; }
 
   const len = Math.hypot(mx, mz);
   // Camera-relative basis. Forward is (sin y, cos y), so screen-right is
@@ -3466,9 +3848,10 @@ function updatePlayer(dt) {
     wxD = mz * sy - mx * cy;
     wzD = mz * cy + mx * sy;
   }
-  let base = keys["shift"] ? 6.0 : 3.4;
+  // shift is a switch; the trigger is a ramp, so you can settle on a pace
+  let base = keys["shift"] ? 6.0 : lerp(3.4, 6.0, pad.stride);
   if (walk.dog) base *= 1 - walk.dog.tension * 0.28 * walk.dog.arch.pull * 0.6;
-  if (holdKey()) base *= 0.70;
+  base *= lerp(1, 0.70, holdAmt());              // you slow as you grip
   // Uphill is work; downhill and traversing a contour are not. Scaling by the
   // raw slope magnitude taxed every direction equally, which on rolling ground
   // meant you were almost always walking at two-thirds speed for no visible
@@ -3643,6 +4026,8 @@ function setMeter(id, v) {
   el.classList.toggle("low", v < 0.32);
 }
 function updateHUD(dt) {
+  // the rope, through the controller
+  padRumble(walk.dog ? walk.dog.tension : 0, dt);
   focus = findFocus();
   const pr = $("prompt");
   if (focus && !photo.on) { pr.classList.add("on"); $("promptText").textContent = focus.label; }
@@ -3687,6 +4072,7 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta() || 0.016, 0.05);
   now += dt;
+  pollPad(dt);          // before anything reads input this frame
 
   if (started) {
     for (let i = 0; i < SUBSTEPS; i++) {
@@ -3764,7 +4150,7 @@ $("dialStrip").children[0].classList.add("on");
   }
   window.__game = { THREE, player, walk, rep, time, wx, cam, camera, scene, stepBlocked, waterDepth, COLLIDE, FACES, DOGFACES, setExpr, setHour, setWeather, CLIENTS, startWalk, begin,
                     biomeAt, heightAt, snowAt, slopeAt, TRAILS, TARN, HAMLET, VALLEY, deer, hikers, audio, STATIONS,
-                    streamXAt, floorYAt, groundU, groundMat, renderer };
+                    streamXAt, floorYAt, groundU, groundMat, renderer, pad, menu };
 }
 </script>
 </body>
