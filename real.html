@@ -273,6 +273,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 
 /* ============================================================
    0 · tools
@@ -323,16 +324,24 @@ renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-/* Quality tiers. Defaults are sized for a laptop with integrated graphics;
-   ?q=high pushes shadow resolution and turns ambient occlusion on. */
-const QLEVEL = (new URLSearchParams(location.search).get("q")
-  || localStorage.getItem("realQuality") || "medium");
-const Q = ({
-  low:    { shadow: 1024, bloom: false, smaa: false, pixel: 1.0, grass: 9000,  shadowFar: 160 },
-  medium: { shadow: 2048, bloom: true,  smaa: true,  pixel: 1.5, grass: 15000, shadowFar: 220 },
-  high:   { shadow: 4096, bloom: true,  smaa: true,  pixel: 2.0, grass: 26000, shadowFar: 320 },
-})[QLEVEL] || null;
-const QQ = Q || { shadow: 2048, bloom: true, smaa: true, pixel: 1.5, grass: 15000, shadowFar: 220 };
+/* Quality tiers. The default is "auto": aim high, measure the first couple
+   of seconds of real frames, and step down until the machine can hold it.
+   Anything the detector settles on is remembered, so the second visit starts
+   in the right place instead of stuttering through the same test again. */
+const TIERS = {
+  low:    { shadow: 1024, bloom: false, smaa: false, pixel: 1.00, grass: 8000,  shadowFar: 160, detail: [40, 110],  spMul: 1.45 },
+  medium: { shadow: 2048, bloom: true,  smaa: true,  pixel: 1.25, grass: 14000, shadowFar: 220, detail: [60, 170],  spMul: 1.00 },
+  high:   { shadow: 3072, bloom: true,  smaa: true,  pixel: 1.60, grass: 22000, shadowFar: 300, detail: [80, 220],  spMul: 0.82 },
+  ultra:  { shadow: 4096, bloom: true,  smaa: true,  pixel: 2.00, grass: 34000, shadowFar: 380, detail: [110, 300], spMul: 0.68 },
+};
+const TIER_ORDER = ["low", "medium", "high", "ultra"];
+const qParam = new URLSearchParams(location.search).get("q");
+const QWANT = qParam || localStorage.getItem("realQuality") || "auto";
+const AUTO = QWANT === "auto" || !TIERS[QWANT];
+/* auto starts high: it is far better to drop a tier in the first second than
+   to leave a capable machine looking worse than it needs to for ever */
+let QLEVEL = AUTO ? "high" : QWANT;
+const QQ = Object.assign({}, TIERS[QLEVEL]);
 renderer.setPixelRatio(Math.min(devicePixelRatio, QQ.pixel));
 
 const scene = new THREE.Scene();
@@ -348,18 +357,73 @@ composer.addPass(new RenderPass(scene, camera));
    nowhere near the precision SAO needs — it painted a bright halo around
    every silhouette in the scene. Contact darkening comes from real shadows
    and from occlusion baked into the ground texture instead. */
+let bloomPass = null;
 if (QQ.bloom) {
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.09, 0.5, 1.45);
-  composer.addPass(bloom);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.09, 0.5, 1.45);
+  composer.addPass(bloomPass);
 }
 composer.addPass(new OutputPass());
-if (QQ.smaa) composer.addPass(new SMAAPass(innerWidth * QQ.pixel, innerHeight * QQ.pixel));
+
+/* The grade. Everything above produces a correct image; this is the one that
+   makes it look like a photograph of somewhere rather than a render of
+   something — the greens come back from fluorescent to grass, the corners
+   fall away, and a little grain stops the sky banding. It runs after
+   OutputPass, so it works in display space. */
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uSat: { value: 0.82 },
+    uContrast: { value: 1.07 },
+    uLift: { value: new THREE.Vector3(0.004, 0.006, 0.012) },  // cool the shadows
+    uVignette: { value: 0.30 },
+    uGrain: { value: 0.022 },
+    uTime: { value: 0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uSat, uContrast, uVignette, uGrain, uTime;
+    uniform vec3 uLift;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // saturation, about luminance
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, uSat);
+      // contrast about mid grey, then a cool lift in the toe
+      c = (c - 0.5) * uContrast + 0.5;
+      c += uLift * (1.0 - smoothstep(0.0, 0.55, l));
+      // vignette
+      vec2 d = vUv - 0.5;
+      c *= 1.0 - uVignette * dot(d, d) * 1.6;
+      // fine grain, so large flat areas of sky do not band
+      float n = fract(sin(dot(vUv * vec2(1.0, 1.3) + uTime * 0.37, vec2(12.9898, 78.233))) * 43758.5453);
+      c += (n - 0.5) * uGrain;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }
+  `,
+};
+const gradePass = new ShaderPass(GradeShader);
+composer.addPass(gradePass);
+
+const smaaPass = QQ.smaa ? new SMAAPass(innerWidth * QQ.pixel, innerHeight * QQ.pixel) : null;
+if (smaaPass) composer.addPass(smaaPass);
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  // the pixel ratio has to be re-applied: setSize alone resets the drawing
+  // buffer to the device ratio and quietly undoes the quality tier
+  renderer.setPixelRatio(Math.min(devicePixelRatio, QQ.pixel));
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
+  // and the passes that keep their own buffers need telling as well, or the
+  // image degrades after any resize
+  if (bloomPass) bloomPass.setSize(innerWidth, innerHeight);
+  if (smaaPass) smaaPass.setSize(innerWidth * QQ.pixel, innerHeight * QQ.pixel);
 });
 
 /* Everything in the world is built through this one helper, so swapping it
@@ -368,9 +432,88 @@ addEventListener("resize", () => {
    part: with image-based lighting, a surface with a sensible roughness and
    a normal map is most of what "real" means. */
 const RAMP = null;
+
+/* ---- aerial perspective -------------------------------------------------
+   Flat fog of one colour is why the far valley walls wash out to a
+   colourless grey-green: real distance haze thins with altitude and goes
+   bright toward the sun. Both need the fragment's world position and the sun
+   direction, which three's fog chunks do not carry, so the chunks are
+   patched once here, before any material compiles.
+
+   The extra uniforms are DECLARED by the patched chunk, so every fog
+   material compiles whether or not it was given values. Anything that never
+   receives them (the ink outlines, rain, snow, the flits) sees a zero sun
+   vector and takes the classic exponential path instead — degraded, never
+   broken. */
+const aerialU = {
+  uAerialSun: { value: new THREE.Vector3(0, 1, 0) },
+  uAerialIn: { value: new THREE.Color(0xc9dcd2) },     // haze away from the sun
+  uAerialSunTint: { value: new THREE.Color(0xffe6c0) },// haze looking into it
+  uAerialParams: { value: new THREE.Vector4(240, 0.0022, 0.85, 4.0) },
+  //                                        ^scaleH  ^density ^glow ^glowPow
+};
+{
+  const SC = THREE.ShaderChunk;
+  SC.fog_pars_vertex = SC.fog_pars_vertex.replace(
+    "varying float vFogDepth;",
+    "varying float vFogDepth;\n\tvarying vec3 vAerialWPos;");
+  // instancing-aware, the same way worldpos_vertex does it
+  SC.fog_vertex = SC.fog_vertex.replace(
+    "vFogDepth = - mvPosition.z;", `
+    vFogDepth = - mvPosition.z;
+    vec4 aerialWP = vec4( transformed, 1.0 );
+    #ifdef USE_INSTANCING
+      aerialWP = instanceMatrix * aerialWP;
+    #endif
+    vAerialWPos = ( modelMatrix * aerialWP ).xyz;
+  `);
+  SC.fog_pars_fragment = SC.fog_pars_fragment.replace(
+    "varying float vFogDepth;", `
+    varying float vFogDepth;
+    varying vec3 vAerialWPos;
+    uniform vec3 uAerialSun;
+    uniform vec3 uAerialIn;
+    uniform vec3 uAerialSunTint;
+    uniform vec4 uAerialParams;
+  `);
+  SC.fog_fragment = `
+  #ifdef USE_FOG
+    if ( dot( uAerialSun, uAerialSun ) < 0.25 ) {
+      // no aerial uniforms on this material — three's own exponential fog
+      #ifdef FOG_EXP2
+        float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+      #else
+        float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+      #endif
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+    } else {
+      float H = uAerialParams.x;          // how fast the haze thins with height
+      float dens = uAerialParams.y;
+      float h0 = cameraPosition.y, h1 = vAerialWPos.y;
+      float dy = h1 - h0;
+      // the optical depth along the ray through an exponential atmosphere
+      float optical;
+      if ( abs( dy ) < 0.02 ) {
+        optical = dens * vFogDepth * exp( - h0 / H );
+      } else {
+        optical = dens * vFogDepth * ( H / dy ) * ( exp( - h0 / H ) - exp( - h1 / H ) );
+      }
+      float f = clamp( 1.0 - exp( - max( optical, 0.0 ) ), 0.0, 1.0 );
+      vec3 vdir = normalize( vAerialWPos - cameraPosition );
+      float toSun = max( dot( vdir, uAerialSun ), 0.0 );
+      vec3 inscat = mix( uAerialIn, uAerialSunTint,
+                         pow( toSun, uAerialParams.w ) * uAerialParams.z );
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, inscat, f );
+    }
+  #endif
+  `;
+}
+
 function toon(color, extra = {}) {
   const { gradientMap, ...rest } = extra;
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0.0, ...rest });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0.0, ...rest });
+  m.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
+  return m;
 }
 /* a tiled detail normal, so close-up ground is not a flat painted plane */
 const texLoader = new THREE.TextureLoader();
@@ -384,8 +527,14 @@ function detailNormal(repeat) {
 const sun = new THREE.DirectionalLight(0xfff0cf, 2.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(QQ.shadow, QQ.shadow);
-sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
-sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
+/* One cascade, fitted tight around the player. +/-60m at 2048 is 5.9cm per
+   texel; 40m brings that to 3.9cm, which is the difference between a blurred
+   smudge under the dog and an actual shadow. The cost is that nothing beyond
+   40m self-shadows — the distant valley relies on the baked sky-visibility
+   in the ground texture instead. */
+const SHADOW_HALF = 40;
+sun.shadow.camera.left = -SHADOW_HALF; sun.shadow.camera.right = SHADOW_HALF;
+sun.shadow.camera.top = SHADOW_HALF; sun.shadow.camera.bottom = -SHADOW_HALF;
 sun.shadow.camera.near = 30; sun.shadow.camera.far = QQ.shadowFar + 180;
 sun.shadow.bias = -0.0007;
 sun.shadow.normalBias = 0.06;
@@ -701,10 +850,129 @@ function trailDist(x, z) {
 }
 
 /* ============================================================
-   5 · the ground, painted
+   5 · the ground
    Colour is blended from height, slope and snow rather than switched on a
    biome name, so the grass fades into scree and the scree into snowfield.
+
+   That painted map is 1024 texels over a 1200m world — 1.17m per texel — so
+   on its own the ground near your feet is flat colour. It stays, because it
+   is what knows where the paths and the gravel are, but it is now only the
+   LOW-FREQUENCY layer: high-frequency detail is blended in per-pixel in the
+   shader (see groundMat below), at a tile size of about 0.4m.
 ============================================================ */
+
+/* --- periodic noise, so a generated tile repeats without a seam ----------
+   The ordinary fbm/worley below would show a grid line every tile, because
+   nothing makes them repeat. Wrapping the lattice indices by a period that
+   doubles with each octave makes the result exactly tileable. */
+function hashP(i, j, P) {
+  return hash2(((i % P) + P) % P, ((j % P) + P) % P);
+}
+function vnoiseP(x, z, P) {
+  const i = Math.floor(x), j = Math.floor(z);
+  let fx = x - i, fz = z - j;
+  fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+  const a = hashP(i, j, P), b = hashP(i + 1, j, P);
+  const c = hashP(i, j + 1, P), d = hashP(i + 1, j + 1, P);
+  return lerp(lerp(a, b, fx), lerp(c, d, fx), fz);
+}
+function fbmP(x, z, P, oct = 4) {
+  let v = 0, a = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) { v += a * vnoiseP(x * f, z * f, P * f); f *= 2; a *= 0.5; }
+  return v;
+}
+/* distance to the nearest scattered point — the cell edges read as the seams
+   between rock plates, which is what makes scree look like scree */
+function worleyP(x, z, P) {
+  const i = Math.floor(x), j = Math.floor(z);
+  let best = 9;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const cx = i + di, cz = j + dj;
+    const fx = cx + hashP(cx * 7 + 1, cz * 13 + 5, P);
+    const fz = cz + hashP(cx * 13 + 9, cz * 7 + 3, P);
+    const d = (fx - x) ** 2 + (fz - z) ** 2;
+    if (d < best) best = d;
+  }
+  return Math.sqrt(best);
+}
+
+/* Rock and snow surfaces, synthesised rather than photographed — the texture
+   libraries are unreachable from here. Mid-grey centred, because they are
+   multiplied over the painted colour rather than replacing it. */
+function makeDetail(kind, S = 512) {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  const img = g.createImageData(S, S), D = img.data;
+  const CELLS = 8;                       // noise periods across one tile
+  for (let j = 0; j < S; j++) {
+    for (let i = 0; i < S; i++) {
+      const u = i / S * CELLS, v = j / S * CELLS;
+      let t;
+      if (kind === "rock") {
+        const seam = smooth(0.015, 0.24, worleyP(u, v, CELLS));
+        const grain = fbmP(u * 6, v * 6, CELLS * 6, 4);
+        t = 0.26 + seam * 0.46 + (grain - 0.5) * 0.34;
+      } else {
+        const grain = fbmP(u * 14, v * 14, CELLS * 14, 4);
+        const drift = fbmP(u * 2.5, v * 2.5, CELLS * 2.5, 3);
+        t = 0.50 + (grain - 0.5) * 0.18 + (drift - 0.5) * 0.14;
+      }
+      const k = (j * S + i) * 4;
+      const b = clamp(t * 255, 0, 255);
+      D[k] = D[k + 1] = D[k + 2] = b; D[k + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+/* How much of the sky each point of the valley can actually see.
+   This is the job screen-space AO would do, except that the camera spans
+   0.3m to 5.2km and the depth buffer has nothing left to resolve contact
+   shadows with — so it is computed once, here, from the heightfield itself.
+   It reads HGRID (already in memory) rather than re-evaluating the fBm. */
+function bakeOpenness(res = 192) {
+  const AO = new Float32Array(res * res);
+  const DIRS = 8, STEPS = 12, REACH = 170;
+  const ca = [], sa = [];
+  for (let d = 0; d < DIRS; d++) {
+    const a = (d / DIRS) * Math.PI * 2;
+    ca.push(Math.cos(a)); sa.push(Math.sin(a));
+  }
+  for (let j = 0; j < res; j++) {
+    const z = -HALF + (j / (res - 1)) * WORLD;
+    for (let i = 0; i < res; i++) {
+      const x = -HALF + (i / (res - 1)) * WORLD;
+      const h = heightAt(x, z);
+      let open = 0;
+      for (let d = 0; d < DIRS; d++) {
+        let maxTan = 0;
+        for (let s = 1; s <= STEPS; s++) {
+          const dist = REACH * (s / STEPS) ** 1.7;      // sample densely close in
+          const t = (heightAt(x + ca[d] * dist, z + sa[d] * dist) - h) / dist;
+          if (t > maxTan) maxTan = t;
+        }
+        // horizon elevation -> the fraction of that slice of sky still visible
+        open += 1 - maxTan / Math.sqrt(1 + maxTan * maxTan);
+      }
+      AO[j * res + i] = open / DIRS;
+    }
+  }
+  return { AO, res };
+}
+const OPEN = bakeOpenness();
+function opennessAt(x, z) {
+  const f = (v) => clamp((v + HALF) / WORLD * (OPEN.res - 1), 0, OPEN.res - 1.001);
+  const fx = f(x), fz = f(z);
+  const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, R = OPEN.res;
+  return lerp(lerp(OPEN.AO[j * R + i], OPEN.AO[j * R + i + 1], tx),
+              lerp(OPEN.AO[(j + 1) * R + i], OPEN.AO[(j + 1) * R + i + 1], tx), tz);
+}
+
 function paintGround() {
   const S = 1024, cv = document.createElement("canvas");
   cv.width = cv.height = S;
@@ -714,6 +982,13 @@ function paintGround() {
   const img = g.createImageData(S, S);
   const D = img.data;
 
+  // the ground has never had a roughness map; wet rock and snow are not as
+  // rough as meadow, and the difference is most of what sells a wet day
+  const rcv = document.createElement("canvas");
+  rcv.width = rcv.height = S;
+  const rg = rcv.getContext("2d");
+  const rimg = rg.createImageData(S, S), R = rimg.data;
+
   const MEADOW = [104, 174, 62], ALP = [78, 136, 60], SCREE = [146, 142, 130];
   const ROCK = [104, 106, 100], SNOW = [240, 246, 252];
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -722,59 +997,222 @@ function paintGround() {
     for (let i = 0; i < S; i++) {
       const x = -HALF + (i / S) * WORLD, z = -HALF + (j / S) * WORLD;
       const h = heightAt(x, z), sl = slopeAt(x, z), sn = snowAt(x, z);
+      const rock = smooth(1.3, 1.9, sl), scree = smooth(0.78, 1.25, sl);
       let c = mix(MEADOW, ALP, smooth(90, 400, h));
-      c = mix(c, SCREE, smooth(0.78, 1.25, sl));
-      c = mix(c, ROCK, smooth(1.3, 1.9, sl));
+      c = mix(c, SCREE, scree);
+      c = mix(c, ROCK, rock);
       c = mix(c, SNOW, smooth(0.24, 0.62, sn));
       const m = (fbm(x * 0.07, z * 0.07, 3) - 0.5) * 24;
+      // sky visibility, eased so the floor of the valley does not go muddy
+      const ao = lerp(1, Math.pow(clamp(opennessAt(x, z), 0, 1), 0.85), 0.62);
       const k = (j * S + i) * 4;
-      D[k] = clamp(c[0] + m, 0, 255);
-      D[k + 1] = clamp(c[1] + m, 0, 255);
-      D[k + 2] = clamp(c[2] + m, 0, 255);
+      D[k] = clamp((c[0] + m) * ao, 0, 255);
+      D[k + 1] = clamp((c[1] + m) * ao, 0, 255);
+      D[k + 2] = clamp((c[2] + m) * ao, 0, 255);
       D[k + 3] = 255;
+
+      let rough = lerp(0.97, 0.88, scree);
+      rough = lerp(rough, 0.80, rock);
+      rough = lerp(rough, 0.68, smooth(0.24, 0.62, sn));
+      const rb = clamp(rough * 255, 0, 255);
+      R[k] = R[k + 1] = R[k + 2] = rb; R[k + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
+  rg.putImageData(rimg, 0, 0);
 
-  // braided gravel either side of the stream
-  g.lineCap = "round"; g.lineJoin = "round";
-  g.strokeStyle = "rgba(178,176,164,.85)"; g.lineWidth = px(15);
-  g.beginPath();
-  for (let z = -HALF; z < HALF; z += 8) {
-    const x = streamXAt(z);
-    if (z === -HALF) g.moveTo(p(x), p(z)); else g.lineTo(p(x), p(z));
+  // braided gravel either side of the stream — wet, so smoother than meadow
+  for (const ctx of [g, rg]) {
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = ctx === g ? "rgba(178,176,164,.85)" : "rgba(150,150,150,.75)";
+    ctx.lineWidth = px(15);
+    ctx.beginPath();
+    for (let z = -HALF; z < HALF; z += 8) {
+      const x = streamXAt(z);
+      if (z === -HALF) ctx.moveTo(p(x), p(z)); else ctx.lineTo(p(x), p(z));
+    }
+    ctx.stroke();
   }
-  g.stroke();
 
-  // the path, worn into the grass
-  for (const pass of [{ w: 4.6, c: "rgba(150,132,96,.5)" }, { w: 2.4, c: "rgba(184,166,124,.92)" }]) {
-    g.strokeStyle = pass.c; g.lineWidth = px(pass.w);
+  // the path, worn into the grass — trodden earth is smoother too
+  const trail = (ctx, w, style) => {
+    ctx.strokeStyle = style; ctx.lineWidth = px(w);
     for (const tr of TRAILS) {
       if (tr.pts.length < 2) continue;
-      g.beginPath();
-      g.moveTo(p(tr.pts[0][0]), p(tr.pts[0][1]));
+      ctx.beginPath();
+      ctx.moveTo(p(tr.pts[0][0]), p(tr.pts[0][1]));
       for (let i = 1; i < tr.pts.length; i++) {
         const [ax, az] = tr.pts[i - 1], [bx, bz] = tr.pts[i];
-        g.quadraticCurveTo(p((ax + bx) / 2 + (rnd() - .5) * 10), p((az + bz) / 2 + (rnd() - .5) * 10), p(bx), p(bz));
+        ctx.quadraticCurveTo(p((ax + bx) / 2 + (rnd() - .5) * 10), p((az + bz) / 2 + (rnd() - .5) * 10), p(bx), p(bz));
       }
-      g.stroke();
+      ctx.stroke();
     }
-  }
+  };
+  // rewind the generator so the roughness trail wobbles onto the same line
+  // the colour trail did, rather than beside it
+  const s0 = seed;
+  trail(g, 4.6, "rgba(150,132,96,.5)");
+  const s1 = seed;
+  trail(g, 2.4, "rgba(184,166,124,.92)");
+  seed = s0;
+  trail(rg, 3.2, "rgba(214,214,214,.55)");
+  seed = s1;
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return tex;
+  const rtex = new THREE.CanvasTexture(rcv);
+  rtex.anisotropy = tex.anisotropy;
+  return { tex, rtex };
 }
 
-const groundTex = paintGround();
+const { tex: groundTex, rtex: groundRough } = paintGround();
+
+/* The detail layer. The painted map above owns colour; these own surface.
+
+   Tile size is set by texels-per-screen-pixel, not by whichever number
+   sounds like "fine detail": a 2048 texture squeezed into a 0.4m tile is 0.2mm
+   per texel, which at any normal viewing distance mips straight down to its
+   own average and reads as flat — measurably so. At ~5m away a screen pixel
+   covers about 4mm of ground, so a 4m tile (≈2mm per texel) is about one
+   texel per pixel, which is what actually looks sharp. The second, much
+   larger tile exists only to break up the repeat. */
+const DETAIL_NEAR = 4.0, DETAIL_FAR = 26.0;     // metres per tile
+const detGrass = texLoader.load("assets/tex/grass_d.jpg", t => {
+  // Measure its mean brightness so the detail multiply neither darkens nor
+  // lifts the painted colour. It has to be measured in LINEAR light: the
+  // texture is flagged sRGB, so the GPU decodes it on sample, while canvas
+  // pixels come back gamma-encoded.
+  // Drawn 1:1 and then subsampled, NOT downscaled: letting drawImage shrink
+  // it would average in gamma space, and linearising that average
+  // underestimates the true linear mean — which biases the whole multiply
+  // upward and visibly lifts the ground.
+  try {
+    const w = t.image.naturalWidth || t.image.width;
+    const h = t.image.naturalHeight || t.image.height;
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const cx = c.getContext("2d", { willReadFrequently: true });
+    cx.drawImage(t.image, 0, 0);
+    const d = cx.getImageData(0, 0, w, h).data;
+    const toLin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    const STRIDE = 4;
+    let s = 0, n = 0;
+    for (let y = 0; y < h; y += STRIDE) for (let x = 0; x < w; x += STRIDE) {
+      const i = (y * w + x) * 4;
+      s += 0.299 * toLin(d[i] / 255) + 0.587 * toLin(d[i + 1] / 255) + 0.114 * toLin(d[i + 2] / 255);
+      n++;
+    }
+    groundU.uMean.value.x = Math.max(0.02, s / n);
+  } catch { /* a tainted canvas just leaves the default in place */ }
+});
+detGrass.wrapS = detGrass.wrapT = THREE.RepeatWrapping;
+detGrass.colorSpace = THREE.SRGBColorSpace;
+detGrass.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const detRock = makeDetail("rock"), detSnow = makeDetail("snow");
+const detNorm = texLoader.load("assets/tex/grass_n.jpg");
+detNorm.wrapS = detNorm.wrapT = THREE.RepeatWrapping;
+detNorm.anisotropy = detGrass.anisotropy;
+
+const groundU = {
+  uDetGrass: { value: detGrass }, uDetRock: { value: detRock },
+  uDetSnow: { value: detSnow }, uDetNorm: { value: detNorm },
+  // linear-light means; grass is replaced by the measurement above once it loads
+  uMean: { value: new THREE.Vector3(0.16, 0.52, 0.50) },
+  uTiles: { value: new THREE.Vector2(1 / DETAIL_NEAR, 1 / DETAIL_FAR) },
+  uFade: { value: new THREE.Vector2(QQ.detail[0], QQ.detail[1]) },   // detail fades out between these
+  uStrength: { value: 0.85 },
+  uNormScale: { value: 0.75 },
+  uSnowLine: { value: VALLEY.snowLine },
+};
+
 const groundMat = toon(0xffffff, {
   map: groundTex,
-  normalMap: detailNormal(220),        // high-frequency surface under the painted colour
-  roughness: 0.97,
+  roughnessMap: groundRough,
+  roughness: 1.0,                      // the map carries the absolute value
 });
-groundMat.normalScale.set(0.55, 0.55);
-const groundGeo = new THREE.PlaneGeometry(WORLD, WORLD, 380, 380);
+groundMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, groundU);
+  Object.assign(sh.uniforms, aerialU);
+  sh.vertexShader = sh.vertexShader
+    .replace("#include <common>",
+      "#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;")
+    .replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+    `);
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", `
+      #include <common>
+      varying vec3 vWPos;
+      varying vec3 vWNrm;
+      uniform sampler2D uDetGrass, uDetRock, uDetSnow, uDetNorm;
+      uniform vec3 uMean;
+      uniform vec2 uTiles, uFade;
+      uniform float uStrength, uNormScale, uSnowLine;
+      float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+    `)
+    // detail multiplies over the painted colour, so the map keeps owning
+    // where the paths and the gravel are
+    .replace("#include <map_fragment>", `
+      #include <map_fragment>
+      {
+        float dist = length(vViewPosition);
+        float fade = 1.0 - smoothstep(uFade.x, uFade.y, dist);
+        if (fade > 0.001) {
+          vec2 uvN = vWPos.xz * uTiles.x;
+          vec2 uvF = vWPos.xz * uTiles.y;
+          // same thresholds the painted map uses, so detail agrees with colour
+          float slope = 1.0 - clamp(vWNrm.y, 0.0, 1.0);
+          float wRock = smoothstep(0.22, 0.52, slope);
+          float wSnow = smoothstep(uSnowLine - 90.0, uSnowLine + 70.0, vWPos.y)
+                        * (1.0 - smoothstep(0.45, 0.72, slope));
+          float wGrass = clamp(1.0 - wRock - wSnow, 0.0, 1.0);
+
+          float near = lum(texture2D(uDetGrass, uvN).rgb) / max(uMean.x, 0.01) * wGrass
+                     + lum(texture2D(uDetRock,  uvN).rgb) / uMean.y * wRock
+                     + lum(texture2D(uDetSnow,  uvN).rgb) / uMean.z * wSnow;
+          // a second, much larger tile breaks up the repeat
+          float far  = lum(texture2D(uDetGrass, uvF).rgb) / max(uMean.x, 0.01) * wGrass
+                     + lum(texture2D(uDetRock,  uvF).rgb) / uMean.y * wRock
+                     + lum(texture2D(uDetSnow,  uvF).rgb) / uMean.z * wSnow;
+          float d = mix(1.0, near * 0.65 + far * 0.35, uStrength * fade);
+          diffuseColor.rgb *= clamp(d, 0.45, 1.75);
+        }
+      }
+    `)
+    // and the same detail drives a normal, which is what actually catches light
+    .replace("#include <normal_fragment_begin>", `
+      #include <normal_fragment_begin>
+      {
+        float dist = length(vViewPosition);
+        float fade = 1.0 - smoothstep(uFade.x * 0.6, uFade.y * 0.7, dist);
+        if (fade > 0.001) {
+          vec3 dn = texture2D(uDetNorm, vWPos.xz * uTiles.x).xyz * 2.0 - 1.0;
+          vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), vWNrm) + vec3(1e-4, 0.0, 0.0));
+          vec3 B = cross(vWNrm, T);
+          vec3 wn = normalize(vWNrm + (T * dn.x + B * dn.y) * uNormScale * fade);
+          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+        }
+      }
+    `);
+  // a silent .replace() miss would leave the ground flat with no error at
+  // all, so record whether every injection actually landed
+  groundMat.userData.injected =
+    sh.vertexShader.includes("vWPos = (modelMatrix") &&
+    sh.fragmentShader.includes("uDetGrass") &&
+    sh.fragmentShader.includes("uStrength * fade") &&
+    sh.fragmentShader.includes("uNormScale * fade");
+};
+/* Every material from toon() is a MeshStandardMaterial with the same feature
+   set, so three will happily hand them all one compiled program. This one
+   injects its own source, so it needs its own key or it would silently get
+   somebody else's shader. */
+groundMat.customProgramCacheKey = () => "ground-detail-v1";
+
+const GSEG = QQ.shadow >= 4096 ? 512 : 380;
+const groundGeo = new THREE.PlaneGeometry(WORLD, WORLD, GSEG, GSEG);
 groundGeo.rotateX(-Math.PI / 2);
 {
   const pos = groundGeo.attributes.position;
@@ -832,6 +1270,49 @@ const waterMat = new THREE.MeshStandardMaterial({
   normalMap: waterNormals, transparent: true, opacity: 0.80,
 });
 waterMat.normalScale.set(0.8, 0.8);
+
+/* A second normal layer at a different scale, drifting the other way. One
+   scrolling map reads as a texture being slid along; two that disagree read
+   as moving water. Plus a fresnel term, because the single flat opacity was
+   the other half of why it looked like coloured glass: real water is almost
+   transparent underfoot and almost a mirror toward the far bank. */
+const waterNormals2 = texLoader.load("assets/tex/water_n.jpg");
+waterNormals2.wrapS = waterNormals2.wrapT = THREE.RepeatWrapping;
+waterNormals2.repeat.set(5, 13);
+const waterU = {
+  uNorm2: { value: waterNormals2 },
+  uOff2: { value: new THREE.Vector2() },
+};
+waterMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, aerialU);
+  Object.assign(sh.uniforms, waterU);
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", `
+      #include <common>
+      uniform sampler2D uNorm2;
+      uniform vec2 uOff2;
+    `)
+    .replace("#include <normal_fragment_maps>", `
+      #include <normal_fragment_maps>
+      {
+        // r160 has no vUv: map UVs are per-slot varyings. vNormalMapUv already
+        // carries the first layer's repeat, so rescale it to this layer's.
+        vec2 uv2 = vNormalMapUv * vec2( 5.0 / 14.0, 13.0 / 40.0 ) + uOff2;
+        vec3 n2 = texture2D( uNorm2, uv2 ).xyz * 2.0 - 1.0;
+        normal = normalize( normal + vec3( n2.x, n2.y, 0.0 ) * 0.45 );
+      }
+    `)
+    .replace("#include <dithering_fragment>", `
+      #include <dithering_fragment>
+      {
+        // grazing angles go reflective, straight down goes clear
+        vec3 vdir = normalize( vViewPosition );
+        float f = pow( 1.0 - clamp( dot( normalize( normal ), vdir ), 0.0, 1.0 ), 3.0 );
+        gl_FragColor.a = clamp( mix( gl_FragColor.a * 0.72, 0.97, f ), 0.0, 1.0 );
+      }
+    `);
+};
+waterMat.customProgramCacheKey = () => "water-fresnel";
 /* the stream follows its own bed downhill, so it needs a ribbon, not a plane */
 const riverMesh = (() => {
   const verts = [], idx = [], uvs = [];
@@ -873,6 +1354,42 @@ const SMELLS = [];
 const treeGroup = new THREE.Group();
 scene.add(treeGroup);
 
+/* Wind, shared by everything that moves in it. Declared here rather than
+   with the grass because the trees need it too, and they are built first. */
+const windU = { value: 0.3 };
+const timeU = { value: 0 };
+
+/* Lean with the wind, anchored at the base: amplitude rises with the square
+   of the height up the model, so trunks pivot and tips travel.
+   Each of these injects its own shader source, so each needs its own program
+   cache key — otherwise three hands them whichever program was compiled
+   first for the same material parameters, silently and with no error. */
+function windSway(mat, height, amount, key) {
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, aerialU);
+    sh.uniforms.uTime = timeU;
+    sh.uniforms.uWind = windU;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uWind;")
+      .replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float ph = instanceMatrix[3][0] * 0.13 + instanceMatrix[3][2] * 0.09;
+        #else
+          float ph = 0.0;
+        #endif
+        float hN = clamp(transformed.y / ${height.toFixed(2)}, 0.0, 1.0);
+        float amp = hN * hN * ${amount.toFixed(3)} * (0.3 + uWind * 1.5);
+        transformed.x += sin(uTime * 0.9 + ph) * amp;
+        transformed.z += cos(uTime * 0.73 + ph * 1.3) * amp * 0.7;
+      `);
+    mat.userData.sway = sh.vertexShader.includes("uWind")
+                     && sh.vertexShader.includes("transformed.x +=");
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
 /* conifers only: below the treeline, off the cliffs, out of the water */
 function buildTrees() {
   const spots = [];
@@ -901,7 +1418,9 @@ function buildTrees() {
   };
   const trunk = new THREE.CylinderGeometry(0.24, 0.46, 4.4, 5);
   trunk.translate(0, 2.2, 0);
-  mk(trunk, toon(0x4a3a2c, { normalMap: detailNormal(2), roughness: 0.95 }), (o, sp) => {
+  const trunkMat = windSway(toon(0x4a3a2c, { normalMap: detailNormal(2), roughness: 0.95 }),
+                            4.4, 0.10, "sway-trunk");
+  mk(trunk, trunkMat, (o, sp) => {
     const sc = sp.scale = rr(0.85, 1.9);
     o.position.set(sp.x, heightAt(sp.x, sp.z) - 0.3, sp.z);
     o.rotation.set(0, rr(0, 6.3), 0);
@@ -912,7 +1431,7 @@ function buildTrees() {
     (() => { const c = new THREE.ConeGeometry(2.4, 4.6, 7); c.translate(0, 5.8, 0); return c; })(),
     (() => { const c = new THREE.ConeGeometry(1.5, 4.0, 7); c.translate(0, 8.8, 0); return c; })(),
   ], false);
-  const pineMat = toon(0x2f5c39, { roughness: 0.85 });
+  const pineMat = windSway(toon(0x2f5c39, { roughness: 0.85 }), 11.0, 0.42, "sway-crown");
   mk(cone, pineMat, (o, sp) => {
     const sc = sp.scale;
     o.position.set(sp.x, heightAt(sp.x, sp.z) + 2.2 * sc, sp.z);
@@ -928,32 +1447,59 @@ function buildTrees() {
 const { crownMat, pineMat } = buildTrees();
 
 /* grass — instanced cross-quads that lean on the wind */
-const windU = { value: 0.3 };
-const timeU = { value: 0 };
-function grassTexture() {
-  const S = 64, cv = document.createElement("canvas");
+/* A sheet of blades, tapered and graded dark-root-to-pale-tip. The old one
+   was 64px with eight constant-width strokes, which is why the meadow read
+   as ribbons rather than as grass. */
+function grassTexture(S = 256) {
+  const cv = document.createElement("canvas");
   cv.width = cv.height = S;
   const g = cv.getContext("2d");
   g.clearRect(0, 0, S, S);
-  for (let i = 0; i < 8; i++) {
-    const x = 6 + rnd() * (S - 12);
-    g.strokeStyle = `rgba(${86 + rnd() * 42 | 0},${168 + rnd() * 54 | 0},${62 + rnd() * 34 | 0},1)`;
-    g.lineWidth = 1.6 + rnd() * 2;
-    g.lineCap = "round";
-    g.beginPath();
-    g.moveTo(x, S);
-    g.quadraticCurveTo(x + (rnd() - .5) * 16, S * .5, x + (rnd() - .5) * 24, 5 + rnd() * 14);
-    g.stroke();
+  g.lineCap = "round";
+  // Dense and light rather than sparse and dark: a handful of thin dark
+  // strokes on transparency reads as speckle at any size, however it is lit.
+  const BLADES = 44;
+  for (let b = 0; b < BLADES; b++) {
+    const x0 = S * 0.02 + rnd() * S * 0.96;
+    const top = S * (0.04 + rnd() * 0.34);           // how tall this blade is
+    const bend = (rnd() - 0.5) * S * 0.42;
+    const w0 = S * (0.022 + rnd() * 0.020);
+    const hue = rnd();
+    // walk the curve, tapering the width and lightening toward the tip
+    const STEPS = 14;
+    let px_ = x0, py_ = S;
+    for (let s = 1; s <= STEPS; s++) {
+      const t = s / STEPS;
+      const mt = 1 - t;
+      const cx = x0 + bend * 0.5, cy = S * 0.45;
+      const x = mt * mt * x0 + 2 * mt * t * cx + t * t * (x0 + bend);
+      const y = mt * mt * S + 2 * mt * t * cy + t * t * top;
+      const r = 78 + hue * 30 + t * 74;
+      const gg = 122 + hue * 34 + t * 86;
+      const bb = 52 + hue * 24 + t * 52;
+      g.strokeStyle = `rgb(${r | 0},${gg | 0},${bb | 0})`;
+      g.lineWidth = Math.max(0.7, w0 * (1 - t * 0.92));
+      g.beginPath(); g.moveTo(px_, py_); g.lineTo(x, y); g.stroke();
+      px_ = x; py_ = y;
+    }
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return t;
 }
-const grassMat = new THREE.MeshToonMaterial({
-  map: grassTexture(), gradientMap: RAMP, transparent: true,
-  alphaTest: 0.36, side: THREE.DoubleSide, depthWrite: true,
+
+/* Standard rather than Lambert: Lambert in three does not take diffuse light
+   from scene.environment, so with image-based lighting the grass would sit
+   visibly darker and flatter than the ground it grows out of.
+   transparent:false with alphaTest, so the blades depth-sort for free
+   instead of being sorted every frame. */
+const grassMat = new THREE.MeshStandardMaterial({
+  map: grassTexture(), roughness: 0.94, metalness: 0.0,
+  alphaTest: 0.42, side: THREE.DoubleSide,
 });
 grassMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, aerialU);
   sh.uniforms.uTime = timeU;
   sh.uniforms.uWind = windU;
   sh.vertexShader = sh.vertexShader
@@ -965,52 +1511,110 @@ grassMat.onBeforeCompile = sh => {
       #else
         float ph = 0.0;
       #endif
+      // a steady sway, plus a slow gust that travels across the meadow
+      float gust = 0.5 + 0.5 * sin(uTime * 0.37 + instanceMatrix[3][0] * 0.035
+                                                 + instanceMatrix[3][2] * 0.021);
+      float amp = uv.y * uv.y * (0.18 + uWind * (0.55 + gust * 0.85));
       float sway = sin(uTime * 1.7 + ph) + 0.4 * sin(uTime * 3.1 + ph * 1.7);
-      transformed.x += sway * uv.y * uv.y * (0.28 + uWind * 0.75);
-      transformed.z += cos(uTime * 1.3 + ph) * uv.y * uv.y * (0.14 + uWind * 0.35);
+      transformed.x += sway * amp;
+      transformed.z += cos(uTime * 1.3 + ph) * amp * 0.55;
     `);
+  /* Undo three's double-sided normal flip. normal_fragment_begin negates the
+     normal on back faces, and because every blade normal was lifted to point
+     up, the back of each card ended up pointing at the ground and rendered
+     black — which is what made the meadow look like dark scribbles.
+     Multiplying by faceDirection a second time restores it, so both sides of
+     a blade take their light from above, which is what foliage does. */
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <normal_fragment_begin>", `
+      #include <normal_fragment_begin>
+      normal *= ( gl_FrontFacing ? 1.0 : -1.0 );
+    `);
+  grassMat.userData.sway = sh.vertexShader.includes("uWind")
+                        && sh.fragmentShader.includes("gl_FrontFacing ? 1.0");
 };
-const GRASS_N = QQ.grass, GRASS_R = 56, GRASS_SP = 0.9;
-const grassMesh = (() => {
-  const blade = new THREE.PlaneGeometry(0.8, 0.8);
-  blade.translate(0, 0.4, 0);
-  const cross = mergeGeometries([blade, blade.clone().rotateY(Math.PI / 2)], false);
-  const im = new THREE.InstancedMesh(cross, grassMat, GRASS_N);
-  im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+grassMat.customProgramCacheKey = () => "grass-sway";
+
+/* Three rings instead of one 56m disc: dense and small underfoot, sparser
+   and larger further out, so the meadow reaches ~150m instead of stopping
+   dead. Each ring is its own instanced mesh because the blade quad has to
+   grow with distance to stay worth drawing. */
+const GRASS_RINGS = [
+  { r0: 0,  r1: 22,  sp: 0.50, blade: 0.38, n: Math.round(QQ.grass * 0.50), cast: true },
+  { r0: 20, r1: 60,  sp: 0.95, blade: 0.60, n: Math.round(QQ.grass * 0.85), cast: false },
+  { r0: 56, r1: 130, sp: 2.00, blade: 1.15, n: Math.round(QQ.grass * 0.80), cast: false },
+];
+const bladeGeo = size => {
+  const q = new THREE.PlaneGeometry(size, size);
+  q.translate(0, size * 0.5, 0);
+  const g = mergeGeometries([q, q.clone().rotateY(Math.PI / 2)], false);
+  /* Tilt the normals up. A vertical card's true normal is horizontal, so
+     with the sun overhead it receives almost nothing and the meadow reads as
+     dark scribbles on bright ground. Leaning them toward +Y makes each blade
+     take its light from roughly where the ground it grows out of takes its
+     own, which is both what foliage does and what looks right. */
+  const nrm = g.attributes.normal;
+  for (let i = 0; i < nrm.count; i++) {
+    const x = nrm.getX(i), y = nrm.getY(i), z = nrm.getZ(i);
+    const ux = x * 0.3, uy = y * 0.3 + 0.92, uz = z * 0.3;
+    const l = Math.hypot(ux, uy, uz) || 1;
+    nrm.setXYZ(i, ux / l, uy / l, uz / l);
+  }
+  nrm.needsUpdate = true;
+  return g;
+};
+for (const ring of GRASS_RINGS) {
+  /* Allocate for the largest tier, not the current one, so that raising the
+     quality later actually raises the grass instead of silently clipping it.
+     47k instances of a 4x4 matrix is about 3MB — cheap for the freedom. */
+  const cap = Math.round(TIERS.ultra.grass * (ring.n / Math.max(QQ.grass, 1)) * 1.1);
+  const im = new THREE.InstancedMesh(bladeGeo(ring.blade), grassMat, Math.max(ring.n, cap));
+  im.receiveShadow = true;
+  im.castShadow = ring.cast && QQ.shadow >= 4096;
+  im.frustumCulled = false;
+  im.count = 0;
   scene.add(im);
-  return im;
-})();
+  ring.mesh = im;
+}
 let grassAnchor = null, grassCool = 0;
 const _go = new THREE.Object3D();
 function updateGrass(force) {
   const px = player.pos.x, pz = player.pos.z;
   if (!force && grassAnchor && Math.hypot(px - grassAnchor.x, pz - grassAnchor.z) < 6) return;
   grassAnchor = { x: px, z: pz };
-  let n = 0;
-  const i0 = Math.floor((px - GRASS_R) / GRASS_SP), i1 = Math.ceil((px + GRASS_R) / GRASS_SP);
-  const j0 = Math.floor((pz - GRASS_R) / GRASS_SP), j1 = Math.ceil((pz + GRASS_R) / GRASS_SP);
-  const R2 = GRASS_R * GRASS_R;
-  for (let i = i0; i <= i1 && n < GRASS_N; i++) {
-    for (let j = j0; j <= j1 && n < GRASS_N; j++) {
-      const ha = hash2(i, j), hb = hash2(i + 9871, j - 4423), hc = hash2(i - 271, j + 733);
-      const x = i * GRASS_SP + (ha - 0.5) * GRASS_SP;
-      const z = j * GRASS_SP + (hb - 0.5) * GRASS_SP;
-      if ((x - px) ** 2 + (z - pz) ** 2 > R2) continue;
-      const y = heightAt(x, z);
-      if (slopeAt(x, z) > 0.75) continue;           // bare rock stays bare
-      if (snowAt(x, z) > 0.4) continue;             // and so does snow
-      if (waterDepth(x, z) > -0.3) continue;
-      if (hc > 0.94) continue;
-      _go.position.set(x, y - 0.06, z);
-      _go.rotation.set(0, ha * 6.28, 0);
-      const sc = 0.58 + hb * 0.46;
-      _go.scale.set(sc, sc * (0.72 + hc * 0.66), sc);
-      _go.updateMatrix();
-      grassMesh.setMatrixAt(n++, _go.matrix);
+  for (const ring of GRASS_RINGS) {
+    const { r0, r1, n: cap, mesh } = ring;
+    const sp = ring.sp * QQ.spMul;   // density is set by spacing, not by the cap
+    let n = 0;
+    const i0 = Math.floor((px - r1) / sp), i1 = Math.ceil((px + r1) / sp);
+    const j0 = Math.floor((pz - r1) / sp), j1 = Math.ceil((pz + r1) / sp);
+    const R1 = r1 * r1, R0 = r0 * r0, fadeFrom = (r1 * 0.78) ** 2;
+    for (let i = i0; i <= i1 && n < cap; i++) {
+      for (let j = j0; j <= j1 && n < cap; j++) {
+        const ha = hash2(i, j), hb = hash2(i + 9871, j - 4423), hc = hash2(i - 271, j + 733);
+        const x = i * sp + (ha - 0.5) * sp;
+        const z = j * sp + (hb - 0.5) * sp;
+        const d2 = (x - px) ** 2 + (z - pz) ** 2;
+        if (d2 > R1 || d2 < R0) continue;           // each ring owns its annulus
+        const y = heightAt(x, z);
+        if (slopeAt(x, z) > 0.75) continue;         // bare rock stays bare
+        if (snowAt(x, z) > 0.4) continue;           // and so does snow
+        if (waterDepth(x, z) > -0.3) continue;
+        if (hc > 0.94) continue;
+        // shrink toward the outer edge so the ring has no visible rim
+        const fade = d2 <= fadeFrom ? 1 : 1 - smooth(fadeFrom, R1, d2);
+        if (fade < 0.06) continue;
+        _go.position.set(x, y - 0.06, z);
+        _go.rotation.set(0, ha * 6.28, 0);
+        const sc = (0.58 + hb * 0.46) * fade;
+        _go.scale.set(sc, sc * (0.72 + hc * 0.66), sc);
+        _go.updateMatrix();
+        mesh.setMatrixAt(n++, _go.matrix);
+      }
     }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
   }
-  grassMesh.count = n;
-  grassMesh.instanceMatrix.needsUpdate = true;
 }
 
 /* boulders, scree, shrubs and alpine flowers */
@@ -1369,6 +1973,8 @@ function attachModel(group, kind, targetH, tint) {
     // never lighten it. Keeping the real texture is the more photographic
     // choice; the cost is that every dog wears the same coat.
     if (tint !== undefined && kind === "fox") o.material.color.lerp(new THREE.Color(tint), 0.35);
+    // the models arrive after the scene is built, so they need the haze too
+    o.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
   });
   for (const c of group.children) c.visible = false;   // stand-in keeps animating, unseen
   group.add(inst);
@@ -2524,17 +3130,71 @@ function onKey(k) {
 }
 canvas.addEventListener("click", () => { if (photo.on) shoot(); });
 
+/* ---- quality, applied live ---------------------------------------------
+   Everything here can change without rebuilding the world: the instanced
+   meshes are already allocated at their largest, so dropping a tier is a
+   matter of drawing fewer of them, at a lower resolution, with fewer passes.
+   Only the ground mesh density is fixed at load. */
+function applyTier(name) {
+  if (!TIERS[name]) return;
+  QLEVEL = name;
+  Object.assign(QQ, TIERS[name]);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, QQ.pixel));
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  if (bloomPass) { bloomPass.enabled = QQ.bloom; bloomPass.setSize(innerWidth, innerHeight); }
+  if (smaaPass) { smaaPass.enabled = QQ.smaa; smaaPass.setSize(innerWidth * QQ.pixel, innerHeight * QQ.pixel); }
+  groundU.uFade.value.set(QQ.detail[0], QQ.detail[1]);
+  // the shadow map only picks up a new size once the old one is thrown away
+  if (sun.shadow.mapSize.x !== QQ.shadow) {
+    sun.shadow.mapSize.set(QQ.shadow, QQ.shadow);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  sun.shadow.camera.far = QQ.shadowFar + 180;
+  sun.shadow.camera.updateProjectionMatrix();
+  const share = [0.50, 0.85, 0.80];
+  GRASS_RINGS.forEach((ring, i) => {
+    ring.n = Math.min(ring.mesh.instanceMatrix.count, Math.round(QQ.grass * share[i]));
+    ring.mesh.castShadow = ring.cast && QQ.shadow >= 4096;
+  });
+  updateGrass(true);
+}
+
+/* Measure real frames and settle on a tier. The first handful are thrown
+   away because they include shader compilation and texture upload, which
+   would otherwise condemn every machine to the lowest setting. */
+const autoQ = { on: AUTO, warm: 36, samples: [], settled: !AUTO };
+function sampleQuality(dt) {
+  if (!autoQ.on || autoQ.settled) return;
+  if (autoQ.warm > 0) { autoQ.warm--; return; }
+  autoQ.samples.push(dt);
+  if (autoQ.samples.length < 70) return;
+  const med = autoQ.samples.slice().sort((a, b) => a - b)[Math.floor(autoQ.samples.length / 2)];
+  const fps = 1 / Math.max(med, 1e-4);
+  const i = TIER_ORDER.indexOf(QLEVEL);
+  if (fps < 40 && i > 0) {
+    applyTier(TIER_ORDER[i - 1]);
+    autoQ.samples.length = 0;
+    autoQ.warm = 30;                      // let it settle before judging again
+    return;
+  }
+  autoQ.settled = true;
+  try { localStorage.setItem("realQuality", QLEVEL); } catch {}
+  whisper(`Graphics set to ${QLEVEL} — press Q to change.`);
+}
+
 /* Shadow resolution, the post chain and the grass count are all fixed at
    startup, so changing tier means reloading. Ask first — nobody wants to lose
    a walk to a mistyped key. */
-const QNAMES = ["low", "medium", "high"];
+/* Q cycles the tier. It takes effect immediately now rather than reloading,
+   because everything but the ground mesh density can change live. Choosing
+   by hand also turns the auto-detector off — it would only argue with you. */
 function cycleQuality() {
-  const next = QNAMES[(QNAMES.indexOf(QLEVEL) + 1) % QNAMES.length];
-  whisper(`Graphics: ${next}. Press Q again within five seconds to reload.`);
-  if (cycleQuality.armed === next) { localStorage.setItem("realQuality", next); location.reload(); return; }
-  cycleQuality.armed = next;
-  clearTimeout(cycleQuality.t);
-  cycleQuality.t = setTimeout(() => cycleQuality.armed = null, 5000);
+  const next = TIER_ORDER[(TIER_ORDER.indexOf(QLEVEL) + 1) % TIER_ORDER.length];
+  autoQ.on = false; autoQ.settled = true;
+  applyTier(next);
+  try { localStorage.setItem("realQuality", next); } catch {}
+  whisper(`Graphics: ${next}.`);
 }
 
 function interact() {
@@ -2915,8 +3575,13 @@ function updateSky(dt) {
   const dir = V3(Math.cos(ang) * 0.85, el * 0.95, Math.sin(ang) * 0.55).normalize();
   skyU.uSunDir.value.copy(dir);
   const lightDir = V3(dir.x, Math.max(el * 0.95, 0.18), dir.z).normalize();
-  sun.position.copy(player.pos).addScaledVector(lightDir, 130);
-  sun.target.position.copy(player.pos);
+  /* Snap the shadow camera to whole texels. Without this the map slides
+     continuously as you walk and every shadow edge crawls. */
+  const texel = (SHADOW_HALF * 2) / QQ.shadow;
+  const snap = v => Math.round(v / texel) * texel;
+  const sx = snap(player.pos.x), sy = snap(player.pos.y), sz = snap(player.pos.z);
+  sun.position.set(sx, sy, sz).addScaledVector(lightDir, 130);
+  sun.target.position.set(sx, sy, sz);      // snapped too, or the frustum still slides
   sun.color.copy(s.sun);
   sun.intensity = s.i * lightMul;
   sun.castShadow = s.i * lightMul > 0.35 && wx.fog < 2.2;
@@ -2936,6 +3601,20 @@ function updateSky(dt) {
   _fog.copy(s.fog).lerp(_cA.setHex(0xb0b8b4), (1 - wx.sat) * 0.6);
   scene.fog.color.copy(_fog);
   scene.fog.density = s.fd * wx.fog * 0.32;   // you can see a long way up here
+
+  /* The same haze, but with a shape: thinner the higher you are, and bright
+     where you are looking into the sun. uAerialSun points AT the sun, and the
+     glow is strongest at dawn and dusk when the light is coming across. */
+  aerialU.uAerialSun.value.copy(dir);
+  aerialU.uAerialIn.value.copy(_fog);
+  aerialU.uAerialSunTint.value.copy(s.sun).lerp(_cA.setHex(0xffffff), 0.35)
+    .multiplyScalar(lerp(0.9, 1.25, clamp(s.i / 2.4, 0, 1)));
+  const low = 1 - clamp(Math.abs(dir.y) * 2.2, 0, 1);      // sun near the horizon
+  aerialU.uAerialParams.value.set(
+    lerp(300, 170, clamp(wx.fog / 3, 0, 1)),               // scale height
+    scene.fog.density * 1.15,                              // density at sea level
+    lerp(0.25, 0.92, low) * clamp(s.i / 1.6, 0, 1),        // how much it glows
+    lerp(7.0, 3.0, low));                                  // how tight the glow is
   renderer.toneMappingExposure = s.ex * 0.62 * lerp(1, 0.9, clamp(wx.fog / 6, 0, 1));
 
   const dark = clamp(s.night + (1 - clamp(s.i / 1.6, 0, 1)) * 0.8, 0, 1);
@@ -2943,6 +3622,7 @@ function updateSky(dt) {
 
   groundMat.color.setScalar(SEASONS[world.season % 4].grass * lerp(1, 0.82, wx.wet));
   waterMat.color.copy(s.hor).lerp(_cA.setHex(0x2f6f86), 0.72);
+  gradePass.uniforms.uTime.value = now;
   windU.value = wx.wind;
   timeU.value = now;
 
@@ -2950,6 +3630,8 @@ function updateSky(dt) {
   waterMat.opacity = 0.72 + wx.cloud * 0.06;
   waterNormals.offset.y = -now * 0.09;      // the stream actually runs
   waterNormals.offset.x = Math.sin(now * 0.2) * 0.01;
+  // the second layer drifts slower and across, so the two never agree
+  waterU.uOff2.value.set(Math.sin(now * 0.13) * 0.06, -now * 0.045);
 }
 
 /* ============================================================
@@ -3019,6 +3701,7 @@ function frame() {
     drawLeash(walk.dog);
     grassCool -= dt;
     if (grassCool <= 0) { updateGrass(); grassCool = 0.35; }
+    sampleQuality(dt);
     updateFlits(dt);
     updateHUD(dt * SUBSTEPS);
     audio.updateWater(dt);
@@ -3081,7 +3764,7 @@ $("dialStrip").children[0].classList.add("on");
   }
   window.__game = { THREE, player, walk, rep, time, wx, cam, camera, scene, stepBlocked, waterDepth, COLLIDE, FACES, DOGFACES, setExpr, setHour, setWeather, CLIENTS, startWalk, begin,
                     biomeAt, heightAt, snowAt, slopeAt, TRAILS, TARN, HAMLET, VALLEY, deer, hikers, audio, STATIONS,
-                    streamXAt, floorYAt };
+                    streamXAt, floorYAt, groundU, groundMat, renderer };
 }
 </script>
 </body>
