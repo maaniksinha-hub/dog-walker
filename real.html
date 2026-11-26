@@ -701,10 +701,129 @@ function trailDist(x, z) {
 }
 
 /* ============================================================
-   5 · the ground, painted
+   5 · the ground
    Colour is blended from height, slope and snow rather than switched on a
    biome name, so the grass fades into scree and the scree into snowfield.
+
+   That painted map is 1024 texels over a 1200m world — 1.17m per texel — so
+   on its own the ground near your feet is flat colour. It stays, because it
+   is what knows where the paths and the gravel are, but it is now only the
+   LOW-FREQUENCY layer: high-frequency detail is blended in per-pixel in the
+   shader (see groundMat below), at a tile size of about 0.4m.
 ============================================================ */
+
+/* --- periodic noise, so a generated tile repeats without a seam ----------
+   The ordinary fbm/worley below would show a grid line every tile, because
+   nothing makes them repeat. Wrapping the lattice indices by a period that
+   doubles with each octave makes the result exactly tileable. */
+function hashP(i, j, P) {
+  return hash2(((i % P) + P) % P, ((j % P) + P) % P);
+}
+function vnoiseP(x, z, P) {
+  const i = Math.floor(x), j = Math.floor(z);
+  let fx = x - i, fz = z - j;
+  fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+  const a = hashP(i, j, P), b = hashP(i + 1, j, P);
+  const c = hashP(i, j + 1, P), d = hashP(i + 1, j + 1, P);
+  return lerp(lerp(a, b, fx), lerp(c, d, fx), fz);
+}
+function fbmP(x, z, P, oct = 4) {
+  let v = 0, a = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) { v += a * vnoiseP(x * f, z * f, P * f); f *= 2; a *= 0.5; }
+  return v;
+}
+/* distance to the nearest scattered point — the cell edges read as the seams
+   between rock plates, which is what makes scree look like scree */
+function worleyP(x, z, P) {
+  const i = Math.floor(x), j = Math.floor(z);
+  let best = 9;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const cx = i + di, cz = j + dj;
+    const fx = cx + hashP(cx * 7 + 1, cz * 13 + 5, P);
+    const fz = cz + hashP(cx * 13 + 9, cz * 7 + 3, P);
+    const d = (fx - x) ** 2 + (fz - z) ** 2;
+    if (d < best) best = d;
+  }
+  return Math.sqrt(best);
+}
+
+/* Rock and snow surfaces, synthesised rather than photographed — the texture
+   libraries are unreachable from here. Mid-grey centred, because they are
+   multiplied over the painted colour rather than replacing it. */
+function makeDetail(kind, S = 512) {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  const img = g.createImageData(S, S), D = img.data;
+  const CELLS = 8;                       // noise periods across one tile
+  for (let j = 0; j < S; j++) {
+    for (let i = 0; i < S; i++) {
+      const u = i / S * CELLS, v = j / S * CELLS;
+      let t;
+      if (kind === "rock") {
+        const seam = smooth(0.015, 0.24, worleyP(u, v, CELLS));
+        const grain = fbmP(u * 6, v * 6, CELLS * 6, 4);
+        t = 0.26 + seam * 0.46 + (grain - 0.5) * 0.34;
+      } else {
+        const grain = fbmP(u * 14, v * 14, CELLS * 14, 4);
+        const drift = fbmP(u * 2.5, v * 2.5, CELLS * 2.5, 3);
+        t = 0.50 + (grain - 0.5) * 0.18 + (drift - 0.5) * 0.14;
+      }
+      const k = (j * S + i) * 4;
+      const b = clamp(t * 255, 0, 255);
+      D[k] = D[k + 1] = D[k + 2] = b; D[k + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+/* How much of the sky each point of the valley can actually see.
+   This is the job screen-space AO would do, except that the camera spans
+   0.3m to 5.2km and the depth buffer has nothing left to resolve contact
+   shadows with — so it is computed once, here, from the heightfield itself.
+   It reads HGRID (already in memory) rather than re-evaluating the fBm. */
+function bakeOpenness(res = 192) {
+  const AO = new Float32Array(res * res);
+  const DIRS = 8, STEPS = 12, REACH = 170;
+  const ca = [], sa = [];
+  for (let d = 0; d < DIRS; d++) {
+    const a = (d / DIRS) * Math.PI * 2;
+    ca.push(Math.cos(a)); sa.push(Math.sin(a));
+  }
+  for (let j = 0; j < res; j++) {
+    const z = -HALF + (j / (res - 1)) * WORLD;
+    for (let i = 0; i < res; i++) {
+      const x = -HALF + (i / (res - 1)) * WORLD;
+      const h = heightAt(x, z);
+      let open = 0;
+      for (let d = 0; d < DIRS; d++) {
+        let maxTan = 0;
+        for (let s = 1; s <= STEPS; s++) {
+          const dist = REACH * (s / STEPS) ** 1.7;      // sample densely close in
+          const t = (heightAt(x + ca[d] * dist, z + sa[d] * dist) - h) / dist;
+          if (t > maxTan) maxTan = t;
+        }
+        // horizon elevation -> the fraction of that slice of sky still visible
+        open += 1 - maxTan / Math.sqrt(1 + maxTan * maxTan);
+      }
+      AO[j * res + i] = open / DIRS;
+    }
+  }
+  return { AO, res };
+}
+const OPEN = bakeOpenness();
+function opennessAt(x, z) {
+  const f = (v) => clamp((v + HALF) / WORLD * (OPEN.res - 1), 0, OPEN.res - 1.001);
+  const fx = f(x), fz = f(z);
+  const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, R = OPEN.res;
+  return lerp(lerp(OPEN.AO[j * R + i], OPEN.AO[j * R + i + 1], tx),
+              lerp(OPEN.AO[(j + 1) * R + i], OPEN.AO[(j + 1) * R + i + 1], tx), tz);
+}
+
 function paintGround() {
   const S = 1024, cv = document.createElement("canvas");
   cv.width = cv.height = S;
@@ -714,6 +833,13 @@ function paintGround() {
   const img = g.createImageData(S, S);
   const D = img.data;
 
+  // the ground has never had a roughness map; wet rock and snow are not as
+  // rough as meadow, and the difference is most of what sells a wet day
+  const rcv = document.createElement("canvas");
+  rcv.width = rcv.height = S;
+  const rg = rcv.getContext("2d");
+  const rimg = rg.createImageData(S, S), R = rimg.data;
+
   const MEADOW = [104, 174, 62], ALP = [78, 136, 60], SCREE = [146, 142, 130];
   const ROCK = [104, 106, 100], SNOW = [240, 246, 252];
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -722,59 +848,221 @@ function paintGround() {
     for (let i = 0; i < S; i++) {
       const x = -HALF + (i / S) * WORLD, z = -HALF + (j / S) * WORLD;
       const h = heightAt(x, z), sl = slopeAt(x, z), sn = snowAt(x, z);
+      const rock = smooth(1.3, 1.9, sl), scree = smooth(0.78, 1.25, sl);
       let c = mix(MEADOW, ALP, smooth(90, 400, h));
-      c = mix(c, SCREE, smooth(0.78, 1.25, sl));
-      c = mix(c, ROCK, smooth(1.3, 1.9, sl));
+      c = mix(c, SCREE, scree);
+      c = mix(c, ROCK, rock);
       c = mix(c, SNOW, smooth(0.24, 0.62, sn));
       const m = (fbm(x * 0.07, z * 0.07, 3) - 0.5) * 24;
+      // sky visibility, eased so the floor of the valley does not go muddy
+      const ao = lerp(1, Math.pow(clamp(opennessAt(x, z), 0, 1), 0.85), 0.62);
       const k = (j * S + i) * 4;
-      D[k] = clamp(c[0] + m, 0, 255);
-      D[k + 1] = clamp(c[1] + m, 0, 255);
-      D[k + 2] = clamp(c[2] + m, 0, 255);
+      D[k] = clamp((c[0] + m) * ao, 0, 255);
+      D[k + 1] = clamp((c[1] + m) * ao, 0, 255);
+      D[k + 2] = clamp((c[2] + m) * ao, 0, 255);
       D[k + 3] = 255;
+
+      let rough = lerp(0.97, 0.88, scree);
+      rough = lerp(rough, 0.80, rock);
+      rough = lerp(rough, 0.68, smooth(0.24, 0.62, sn));
+      const rb = clamp(rough * 255, 0, 255);
+      R[k] = R[k + 1] = R[k + 2] = rb; R[k + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
+  rg.putImageData(rimg, 0, 0);
 
-  // braided gravel either side of the stream
-  g.lineCap = "round"; g.lineJoin = "round";
-  g.strokeStyle = "rgba(178,176,164,.85)"; g.lineWidth = px(15);
-  g.beginPath();
-  for (let z = -HALF; z < HALF; z += 8) {
-    const x = streamXAt(z);
-    if (z === -HALF) g.moveTo(p(x), p(z)); else g.lineTo(p(x), p(z));
+  // braided gravel either side of the stream — wet, so smoother than meadow
+  for (const ctx of [g, rg]) {
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = ctx === g ? "rgba(178,176,164,.85)" : "rgba(150,150,150,.75)";
+    ctx.lineWidth = px(15);
+    ctx.beginPath();
+    for (let z = -HALF; z < HALF; z += 8) {
+      const x = streamXAt(z);
+      if (z === -HALF) ctx.moveTo(p(x), p(z)); else ctx.lineTo(p(x), p(z));
+    }
+    ctx.stroke();
   }
-  g.stroke();
 
-  // the path, worn into the grass
-  for (const pass of [{ w: 4.6, c: "rgba(150,132,96,.5)" }, { w: 2.4, c: "rgba(184,166,124,.92)" }]) {
-    g.strokeStyle = pass.c; g.lineWidth = px(pass.w);
+  // the path, worn into the grass — trodden earth is smoother too
+  const trail = (ctx, w, style) => {
+    ctx.strokeStyle = style; ctx.lineWidth = px(w);
     for (const tr of TRAILS) {
       if (tr.pts.length < 2) continue;
-      g.beginPath();
-      g.moveTo(p(tr.pts[0][0]), p(tr.pts[0][1]));
+      ctx.beginPath();
+      ctx.moveTo(p(tr.pts[0][0]), p(tr.pts[0][1]));
       for (let i = 1; i < tr.pts.length; i++) {
         const [ax, az] = tr.pts[i - 1], [bx, bz] = tr.pts[i];
-        g.quadraticCurveTo(p((ax + bx) / 2 + (rnd() - .5) * 10), p((az + bz) / 2 + (rnd() - .5) * 10), p(bx), p(bz));
+        ctx.quadraticCurveTo(p((ax + bx) / 2 + (rnd() - .5) * 10), p((az + bz) / 2 + (rnd() - .5) * 10), p(bx), p(bz));
       }
-      g.stroke();
+      ctx.stroke();
     }
-  }
+  };
+  // rewind the generator so the roughness trail wobbles onto the same line
+  // the colour trail did, rather than beside it
+  const s0 = seed;
+  trail(g, 4.6, "rgba(150,132,96,.5)");
+  const s1 = seed;
+  trail(g, 2.4, "rgba(184,166,124,.92)");
+  seed = s0;
+  trail(rg, 3.2, "rgba(214,214,214,.55)");
+  seed = s1;
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return tex;
+  const rtex = new THREE.CanvasTexture(rcv);
+  rtex.anisotropy = tex.anisotropy;
+  return { tex, rtex };
 }
 
-const groundTex = paintGround();
+const { tex: groundTex, rtex: groundRough } = paintGround();
+
+/* The detail layer. The painted map above owns colour; these own surface.
+
+   Tile size is set by texels-per-screen-pixel, not by whichever number
+   sounds like "fine detail": a 2048 texture squeezed into a 0.4m tile is 0.2mm
+   per texel, which at any normal viewing distance mips straight down to its
+   own average and reads as flat — measurably so. At ~5m away a screen pixel
+   covers about 4mm of ground, so a 4m tile (≈2mm per texel) is about one
+   texel per pixel, which is what actually looks sharp. The second, much
+   larger tile exists only to break up the repeat. */
+const DETAIL_NEAR = 4.0, DETAIL_FAR = 26.0;     // metres per tile
+const detGrass = texLoader.load("assets/tex/grass_d.jpg", t => {
+  // Measure its mean brightness so the detail multiply neither darkens nor
+  // lifts the painted colour. It has to be measured in LINEAR light: the
+  // texture is flagged sRGB, so the GPU decodes it on sample, while canvas
+  // pixels come back gamma-encoded.
+  // Drawn 1:1 and then subsampled, NOT downscaled: letting drawImage shrink
+  // it would average in gamma space, and linearising that average
+  // underestimates the true linear mean — which biases the whole multiply
+  // upward and visibly lifts the ground.
+  try {
+    const w = t.image.naturalWidth || t.image.width;
+    const h = t.image.naturalHeight || t.image.height;
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const cx = c.getContext("2d", { willReadFrequently: true });
+    cx.drawImage(t.image, 0, 0);
+    const d = cx.getImageData(0, 0, w, h).data;
+    const toLin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    const STRIDE = 4;
+    let s = 0, n = 0;
+    for (let y = 0; y < h; y += STRIDE) for (let x = 0; x < w; x += STRIDE) {
+      const i = (y * w + x) * 4;
+      s += 0.299 * toLin(d[i] / 255) + 0.587 * toLin(d[i + 1] / 255) + 0.114 * toLin(d[i + 2] / 255);
+      n++;
+    }
+    groundU.uMean.value.x = Math.max(0.02, s / n);
+  } catch { /* a tainted canvas just leaves the default in place */ }
+});
+detGrass.wrapS = detGrass.wrapT = THREE.RepeatWrapping;
+detGrass.colorSpace = THREE.SRGBColorSpace;
+detGrass.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const detRock = makeDetail("rock"), detSnow = makeDetail("snow");
+const detNorm = texLoader.load("assets/tex/grass_n.jpg");
+detNorm.wrapS = detNorm.wrapT = THREE.RepeatWrapping;
+detNorm.anisotropy = detGrass.anisotropy;
+
+const groundU = {
+  uDetGrass: { value: detGrass }, uDetRock: { value: detRock },
+  uDetSnow: { value: detSnow }, uDetNorm: { value: detNorm },
+  // linear-light means; grass is replaced by the measurement above once it loads
+  uMean: { value: new THREE.Vector3(0.16, 0.52, 0.50) },
+  uTiles: { value: new THREE.Vector2(1 / DETAIL_NEAR, 1 / DETAIL_FAR) },
+  uFade: { value: new THREE.Vector2(60, 170) },          // detail fades out between these
+  uStrength: { value: 0.85 },
+  uNormScale: { value: 0.75 },
+  uSnowLine: { value: VALLEY.snowLine },
+};
+
 const groundMat = toon(0xffffff, {
   map: groundTex,
-  normalMap: detailNormal(220),        // high-frequency surface under the painted colour
-  roughness: 0.97,
+  roughnessMap: groundRough,
+  roughness: 1.0,                      // the map carries the absolute value
 });
-groundMat.normalScale.set(0.55, 0.55);
-const groundGeo = new THREE.PlaneGeometry(WORLD, WORLD, 380, 380);
+groundMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, groundU);
+  sh.vertexShader = sh.vertexShader
+    .replace("#include <common>",
+      "#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;")
+    .replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+    `);
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", `
+      #include <common>
+      varying vec3 vWPos;
+      varying vec3 vWNrm;
+      uniform sampler2D uDetGrass, uDetRock, uDetSnow, uDetNorm;
+      uniform vec3 uMean;
+      uniform vec2 uTiles, uFade;
+      uniform float uStrength, uNormScale, uSnowLine;
+      float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+    `)
+    // detail multiplies over the painted colour, so the map keeps owning
+    // where the paths and the gravel are
+    .replace("#include <map_fragment>", `
+      #include <map_fragment>
+      {
+        float dist = length(vViewPosition);
+        float fade = 1.0 - smoothstep(uFade.x, uFade.y, dist);
+        if (fade > 0.001) {
+          vec2 uvN = vWPos.xz * uTiles.x;
+          vec2 uvF = vWPos.xz * uTiles.y;
+          // same thresholds the painted map uses, so detail agrees with colour
+          float slope = 1.0 - clamp(vWNrm.y, 0.0, 1.0);
+          float wRock = smoothstep(0.22, 0.52, slope);
+          float wSnow = smoothstep(uSnowLine - 90.0, uSnowLine + 70.0, vWPos.y)
+                        * (1.0 - smoothstep(0.45, 0.72, slope));
+          float wGrass = clamp(1.0 - wRock - wSnow, 0.0, 1.0);
+
+          float near = lum(texture2D(uDetGrass, uvN).rgb) / max(uMean.x, 0.01) * wGrass
+                     + lum(texture2D(uDetRock,  uvN).rgb) / uMean.y * wRock
+                     + lum(texture2D(uDetSnow,  uvN).rgb) / uMean.z * wSnow;
+          // a second, much larger tile breaks up the repeat
+          float far  = lum(texture2D(uDetGrass, uvF).rgb) / max(uMean.x, 0.01) * wGrass
+                     + lum(texture2D(uDetRock,  uvF).rgb) / uMean.y * wRock
+                     + lum(texture2D(uDetSnow,  uvF).rgb) / uMean.z * wSnow;
+          float d = mix(1.0, near * 0.65 + far * 0.35, uStrength * fade);
+          diffuseColor.rgb *= clamp(d, 0.45, 1.75);
+        }
+      }
+    `)
+    // and the same detail drives a normal, which is what actually catches light
+    .replace("#include <normal_fragment_begin>", `
+      #include <normal_fragment_begin>
+      {
+        float dist = length(vViewPosition);
+        float fade = 1.0 - smoothstep(uFade.x * 0.6, uFade.y * 0.7, dist);
+        if (fade > 0.001) {
+          vec3 dn = texture2D(uDetNorm, vWPos.xz * uTiles.x).xyz * 2.0 - 1.0;
+          vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), vWNrm) + vec3(1e-4, 0.0, 0.0));
+          vec3 B = cross(vWNrm, T);
+          vec3 wn = normalize(vWNrm + (T * dn.x + B * dn.y) * uNormScale * fade);
+          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+        }
+      }
+    `);
+  // a silent .replace() miss would leave the ground flat with no error at
+  // all, so record whether every injection actually landed
+  groundMat.userData.injected =
+    sh.vertexShader.includes("vWPos = (modelMatrix") &&
+    sh.fragmentShader.includes("uDetGrass") &&
+    sh.fragmentShader.includes("uStrength * fade") &&
+    sh.fragmentShader.includes("uNormScale * fade");
+};
+/* Every material from toon() is a MeshStandardMaterial with the same feature
+   set, so three will happily hand them all one compiled program. This one
+   injects its own source, so it needs its own key or it would silently get
+   somebody else's shader. */
+groundMat.customProgramCacheKey = () => "ground-detail-v1";
+
+const GSEG = QQ.shadow >= 4096 ? 512 : 380;
+const groundGeo = new THREE.PlaneGeometry(WORLD, WORLD, GSEG, GSEG);
 groundGeo.rotateX(-Math.PI / 2);
 {
   const pos = groundGeo.attributes.position;
@@ -3081,7 +3369,7 @@ $("dialStrip").children[0].classList.add("on");
   }
   window.__game = { THREE, player, walk, rep, time, wx, cam, camera, scene, stepBlocked, waterDepth, COLLIDE, FACES, DOGFACES, setExpr, setHour, setWeather, CLIENTS, startWalk, begin,
                     biomeAt, heightAt, snowAt, slopeAt, TRAILS, TARN, HAMLET, VALLEY, deer, hikers, audio, STATIONS,
-                    streamXAt, floorYAt };
+                    streamXAt, floorYAt, groundU, groundMat, renderer };
 }
 </script>
 </body>
