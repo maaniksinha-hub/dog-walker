@@ -324,16 +324,24 @@ renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-/* Quality tiers. Defaults are sized for a laptop with integrated graphics;
-   ?q=high pushes shadow resolution and turns ambient occlusion on. */
-const QLEVEL = (new URLSearchParams(location.search).get("q")
-  || localStorage.getItem("realQuality") || "medium");
-const Q = ({
-  low:    { shadow: 1024, bloom: false, smaa: false, pixel: 1.0, grass: 9000,  shadowFar: 160 },
-  medium: { shadow: 2048, bloom: true,  smaa: true,  pixel: 1.5, grass: 15000, shadowFar: 220 },
-  high:   { shadow: 4096, bloom: true,  smaa: true,  pixel: 2.0, grass: 26000, shadowFar: 320 },
-})[QLEVEL] || null;
-const QQ = Q || { shadow: 2048, bloom: true, smaa: true, pixel: 1.5, grass: 15000, shadowFar: 220 };
+/* Quality tiers. The default is "auto": aim high, measure the first couple
+   of seconds of real frames, and step down until the machine can hold it.
+   Anything the detector settles on is remembered, so the second visit starts
+   in the right place instead of stuttering through the same test again. */
+const TIERS = {
+  low:    { shadow: 1024, bloom: false, smaa: false, pixel: 1.00, grass: 8000,  shadowFar: 160, detail: [40, 110],  spMul: 1.45 },
+  medium: { shadow: 2048, bloom: true,  smaa: true,  pixel: 1.25, grass: 14000, shadowFar: 220, detail: [60, 170],  spMul: 1.00 },
+  high:   { shadow: 3072, bloom: true,  smaa: true,  pixel: 1.60, grass: 22000, shadowFar: 300, detail: [80, 220],  spMul: 0.82 },
+  ultra:  { shadow: 4096, bloom: true,  smaa: true,  pixel: 2.00, grass: 34000, shadowFar: 380, detail: [110, 300], spMul: 0.68 },
+};
+const TIER_ORDER = ["low", "medium", "high", "ultra"];
+const qParam = new URLSearchParams(location.search).get("q");
+const QWANT = qParam || localStorage.getItem("realQuality") || "auto";
+const AUTO = QWANT === "auto" || !TIERS[QWANT];
+/* auto starts high: it is far better to drop a tier in the first second than
+   to leave a capable machine looking worse than it needs to for ever */
+let QLEVEL = AUTO ? "high" : QWANT;
+const QQ = Object.assign({}, TIERS[QLEVEL]);
 renderer.setPixelRatio(Math.min(devicePixelRatio, QQ.pixel));
 
 const scene = new THREE.Scene();
@@ -1112,7 +1120,7 @@ const groundU = {
   // linear-light means; grass is replaced by the measurement above once it loads
   uMean: { value: new THREE.Vector3(0.16, 0.52, 0.50) },
   uTiles: { value: new THREE.Vector2(1 / DETAIL_NEAR, 1 / DETAIL_FAR) },
-  uFade: { value: new THREE.Vector2(60, 170) },          // detail fades out between these
+  uFade: { value: new THREE.Vector2(QQ.detail[0], QQ.detail[1]) },   // detail fades out between these
   uStrength: { value: 0.85 },
   uNormScale: { value: 0.75 },
   uSnowLine: { value: VALLEY.snowLine },
@@ -1262,7 +1270,49 @@ const waterMat = new THREE.MeshStandardMaterial({
   normalMap: waterNormals, transparent: true, opacity: 0.80,
 });
 waterMat.normalScale.set(0.8, 0.8);
-waterMat.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
+
+/* A second normal layer at a different scale, drifting the other way. One
+   scrolling map reads as a texture being slid along; two that disagree read
+   as moving water. Plus a fresnel term, because the single flat opacity was
+   the other half of why it looked like coloured glass: real water is almost
+   transparent underfoot and almost a mirror toward the far bank. */
+const waterNormals2 = texLoader.load("assets/tex/water_n.jpg");
+waterNormals2.wrapS = waterNormals2.wrapT = THREE.RepeatWrapping;
+waterNormals2.repeat.set(5, 13);
+const waterU = {
+  uNorm2: { value: waterNormals2 },
+  uOff2: { value: new THREE.Vector2() },
+};
+waterMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, aerialU);
+  Object.assign(sh.uniforms, waterU);
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", `
+      #include <common>
+      uniform sampler2D uNorm2;
+      uniform vec2 uOff2;
+    `)
+    .replace("#include <normal_fragment_maps>", `
+      #include <normal_fragment_maps>
+      {
+        // r160 has no vUv: map UVs are per-slot varyings. vNormalMapUv already
+        // carries the first layer's repeat, so rescale it to this layer's.
+        vec2 uv2 = vNormalMapUv * vec2( 5.0 / 14.0, 13.0 / 40.0 ) + uOff2;
+        vec3 n2 = texture2D( uNorm2, uv2 ).xyz * 2.0 - 1.0;
+        normal = normalize( normal + vec3( n2.x, n2.y, 0.0 ) * 0.45 );
+      }
+    `)
+    .replace("#include <dithering_fragment>", `
+      #include <dithering_fragment>
+      {
+        // grazing angles go reflective, straight down goes clear
+        vec3 vdir = normalize( vViewPosition );
+        float f = pow( 1.0 - clamp( dot( normalize( normal ), vdir ), 0.0, 1.0 ), 3.0 );
+        gl_FragColor.a = clamp( mix( gl_FragColor.a * 0.72, 0.97, f ), 0.0, 1.0 );
+      }
+    `);
+};
+waterMat.customProgramCacheKey = () => "water-fresnel";
 /* the stream follows its own bed downhill, so it needs a ribbon, not a plane */
 const riverMesh = (() => {
   const verts = [], idx = [], uvs = [];
@@ -1514,7 +1564,11 @@ const bladeGeo = size => {
   return g;
 };
 for (const ring of GRASS_RINGS) {
-  const im = new THREE.InstancedMesh(bladeGeo(ring.blade), grassMat, ring.n);
+  /* Allocate for the largest tier, not the current one, so that raising the
+     quality later actually raises the grass instead of silently clipping it.
+     47k instances of a 4x4 matrix is about 3MB — cheap for the freedom. */
+  const cap = Math.round(TIERS.ultra.grass * (ring.n / Math.max(QQ.grass, 1)) * 1.1);
+  const im = new THREE.InstancedMesh(bladeGeo(ring.blade), grassMat, Math.max(ring.n, cap));
   im.receiveShadow = true;
   im.castShadow = ring.cast && QQ.shadow >= 4096;
   im.frustumCulled = false;
@@ -1529,7 +1583,8 @@ function updateGrass(force) {
   if (!force && grassAnchor && Math.hypot(px - grassAnchor.x, pz - grassAnchor.z) < 6) return;
   grassAnchor = { x: px, z: pz };
   for (const ring of GRASS_RINGS) {
-    const { sp, r0, r1, n: cap, mesh } = ring;
+    const { r0, r1, n: cap, mesh } = ring;
+    const sp = ring.sp * QQ.spMul;   // density is set by spacing, not by the cap
     let n = 0;
     const i0 = Math.floor((px - r1) / sp), i1 = Math.ceil((px + r1) / sp);
     const j0 = Math.floor((pz - r1) / sp), j1 = Math.ceil((pz + r1) / sp);
@@ -3075,17 +3130,71 @@ function onKey(k) {
 }
 canvas.addEventListener("click", () => { if (photo.on) shoot(); });
 
+/* ---- quality, applied live ---------------------------------------------
+   Everything here can change without rebuilding the world: the instanced
+   meshes are already allocated at their largest, so dropping a tier is a
+   matter of drawing fewer of them, at a lower resolution, with fewer passes.
+   Only the ground mesh density is fixed at load. */
+function applyTier(name) {
+  if (!TIERS[name]) return;
+  QLEVEL = name;
+  Object.assign(QQ, TIERS[name]);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, QQ.pixel));
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  if (bloomPass) { bloomPass.enabled = QQ.bloom; bloomPass.setSize(innerWidth, innerHeight); }
+  if (smaaPass) { smaaPass.enabled = QQ.smaa; smaaPass.setSize(innerWidth * QQ.pixel, innerHeight * QQ.pixel); }
+  groundU.uFade.value.set(QQ.detail[0], QQ.detail[1]);
+  // the shadow map only picks up a new size once the old one is thrown away
+  if (sun.shadow.mapSize.x !== QQ.shadow) {
+    sun.shadow.mapSize.set(QQ.shadow, QQ.shadow);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  sun.shadow.camera.far = QQ.shadowFar + 180;
+  sun.shadow.camera.updateProjectionMatrix();
+  const share = [0.50, 0.85, 0.80];
+  GRASS_RINGS.forEach((ring, i) => {
+    ring.n = Math.min(ring.mesh.instanceMatrix.count, Math.round(QQ.grass * share[i]));
+    ring.mesh.castShadow = ring.cast && QQ.shadow >= 4096;
+  });
+  updateGrass(true);
+}
+
+/* Measure real frames and settle on a tier. The first handful are thrown
+   away because they include shader compilation and texture upload, which
+   would otherwise condemn every machine to the lowest setting. */
+const autoQ = { on: AUTO, warm: 36, samples: [], settled: !AUTO };
+function sampleQuality(dt) {
+  if (!autoQ.on || autoQ.settled) return;
+  if (autoQ.warm > 0) { autoQ.warm--; return; }
+  autoQ.samples.push(dt);
+  if (autoQ.samples.length < 70) return;
+  const med = autoQ.samples.slice().sort((a, b) => a - b)[Math.floor(autoQ.samples.length / 2)];
+  const fps = 1 / Math.max(med, 1e-4);
+  const i = TIER_ORDER.indexOf(QLEVEL);
+  if (fps < 40 && i > 0) {
+    applyTier(TIER_ORDER[i - 1]);
+    autoQ.samples.length = 0;
+    autoQ.warm = 30;                      // let it settle before judging again
+    return;
+  }
+  autoQ.settled = true;
+  try { localStorage.setItem("realQuality", QLEVEL); } catch {}
+  whisper(`Graphics set to ${QLEVEL} — press Q to change.`);
+}
+
 /* Shadow resolution, the post chain and the grass count are all fixed at
    startup, so changing tier means reloading. Ask first — nobody wants to lose
    a walk to a mistyped key. */
-const QNAMES = ["low", "medium", "high"];
+/* Q cycles the tier. It takes effect immediately now rather than reloading,
+   because everything but the ground mesh density can change live. Choosing
+   by hand also turns the auto-detector off — it would only argue with you. */
 function cycleQuality() {
-  const next = QNAMES[(QNAMES.indexOf(QLEVEL) + 1) % QNAMES.length];
-  whisper(`Graphics: ${next}. Press Q again within five seconds to reload.`);
-  if (cycleQuality.armed === next) { localStorage.setItem("realQuality", next); location.reload(); return; }
-  cycleQuality.armed = next;
-  clearTimeout(cycleQuality.t);
-  cycleQuality.t = setTimeout(() => cycleQuality.armed = null, 5000);
+  const next = TIER_ORDER[(TIER_ORDER.indexOf(QLEVEL) + 1) % TIER_ORDER.length];
+  autoQ.on = false; autoQ.settled = true;
+  applyTier(next);
+  try { localStorage.setItem("realQuality", next); } catch {}
+  whisper(`Graphics: ${next}.`);
 }
 
 function interact() {
@@ -3521,6 +3630,8 @@ function updateSky(dt) {
   waterMat.opacity = 0.72 + wx.cloud * 0.06;
   waterNormals.offset.y = -now * 0.09;      // the stream actually runs
   waterNormals.offset.x = Math.sin(now * 0.2) * 0.01;
+  // the second layer drifts slower and across, so the two never agree
+  waterU.uOff2.value.set(Math.sin(now * 0.13) * 0.06, -now * 0.045);
 }
 
 /* ============================================================
@@ -3590,6 +3701,7 @@ function frame() {
     drawLeash(walk.dog);
     grassCool -= dt;
     if (grassCool <= 0) { updateGrass(); grassCool = 0.35; }
+    sampleQuality(dt);
     updateFlits(dt);
     updateHUD(dt * SUBSTEPS);
     audio.updateWater(dt);
