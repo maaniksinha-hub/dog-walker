@@ -273,6 +273,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 
 /* ============================================================
    0 · tools
@@ -348,18 +349,73 @@ composer.addPass(new RenderPass(scene, camera));
    nowhere near the precision SAO needs — it painted a bright halo around
    every silhouette in the scene. Contact darkening comes from real shadows
    and from occlusion baked into the ground texture instead. */
+let bloomPass = null;
 if (QQ.bloom) {
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.09, 0.5, 1.45);
-  composer.addPass(bloom);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.09, 0.5, 1.45);
+  composer.addPass(bloomPass);
 }
 composer.addPass(new OutputPass());
-if (QQ.smaa) composer.addPass(new SMAAPass(innerWidth * QQ.pixel, innerHeight * QQ.pixel));
+
+/* The grade. Everything above produces a correct image; this is the one that
+   makes it look like a photograph of somewhere rather than a render of
+   something — the greens come back from fluorescent to grass, the corners
+   fall away, and a little grain stops the sky banding. It runs after
+   OutputPass, so it works in display space. */
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uSat: { value: 0.82 },
+    uContrast: { value: 1.07 },
+    uLift: { value: new THREE.Vector3(0.004, 0.006, 0.012) },  // cool the shadows
+    uVignette: { value: 0.30 },
+    uGrain: { value: 0.022 },
+    uTime: { value: 0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uSat, uContrast, uVignette, uGrain, uTime;
+    uniform vec3 uLift;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // saturation, about luminance
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, uSat);
+      // contrast about mid grey, then a cool lift in the toe
+      c = (c - 0.5) * uContrast + 0.5;
+      c += uLift * (1.0 - smoothstep(0.0, 0.55, l));
+      // vignette
+      vec2 d = vUv - 0.5;
+      c *= 1.0 - uVignette * dot(d, d) * 1.6;
+      // fine grain, so large flat areas of sky do not band
+      float n = fract(sin(dot(vUv * vec2(1.0, 1.3) + uTime * 0.37, vec2(12.9898, 78.233))) * 43758.5453);
+      c += (n - 0.5) * uGrain;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }
+  `,
+};
+const gradePass = new ShaderPass(GradeShader);
+composer.addPass(gradePass);
+
+const smaaPass = QQ.smaa ? new SMAAPass(innerWidth * QQ.pixel, innerHeight * QQ.pixel) : null;
+if (smaaPass) composer.addPass(smaaPass);
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  // the pixel ratio has to be re-applied: setSize alone resets the drawing
+  // buffer to the device ratio and quietly undoes the quality tier
+  renderer.setPixelRatio(Math.min(devicePixelRatio, QQ.pixel));
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
+  // and the passes that keep their own buffers need telling as well, or the
+  // image degrades after any resize
+  if (bloomPass) bloomPass.setSize(innerWidth, innerHeight);
+  if (smaaPass) smaaPass.setSize(innerWidth * QQ.pixel, innerHeight * QQ.pixel);
 });
 
 /* Everything in the world is built through this one helper, so swapping it
@@ -368,9 +424,88 @@ addEventListener("resize", () => {
    part: with image-based lighting, a surface with a sensible roughness and
    a normal map is most of what "real" means. */
 const RAMP = null;
+
+/* ---- aerial perspective -------------------------------------------------
+   Flat fog of one colour is why the far valley walls wash out to a
+   colourless grey-green: real distance haze thins with altitude and goes
+   bright toward the sun. Both need the fragment's world position and the sun
+   direction, which three's fog chunks do not carry, so the chunks are
+   patched once here, before any material compiles.
+
+   The extra uniforms are DECLARED by the patched chunk, so every fog
+   material compiles whether or not it was given values. Anything that never
+   receives them (the ink outlines, rain, snow, the flits) sees a zero sun
+   vector and takes the classic exponential path instead — degraded, never
+   broken. */
+const aerialU = {
+  uAerialSun: { value: new THREE.Vector3(0, 1, 0) },
+  uAerialIn: { value: new THREE.Color(0xc9dcd2) },     // haze away from the sun
+  uAerialSunTint: { value: new THREE.Color(0xffe6c0) },// haze looking into it
+  uAerialParams: { value: new THREE.Vector4(240, 0.0022, 0.85, 4.0) },
+  //                                        ^scaleH  ^density ^glow ^glowPow
+};
+{
+  const SC = THREE.ShaderChunk;
+  SC.fog_pars_vertex = SC.fog_pars_vertex.replace(
+    "varying float vFogDepth;",
+    "varying float vFogDepth;\n\tvarying vec3 vAerialWPos;");
+  // instancing-aware, the same way worldpos_vertex does it
+  SC.fog_vertex = SC.fog_vertex.replace(
+    "vFogDepth = - mvPosition.z;", `
+    vFogDepth = - mvPosition.z;
+    vec4 aerialWP = vec4( transformed, 1.0 );
+    #ifdef USE_INSTANCING
+      aerialWP = instanceMatrix * aerialWP;
+    #endif
+    vAerialWPos = ( modelMatrix * aerialWP ).xyz;
+  `);
+  SC.fog_pars_fragment = SC.fog_pars_fragment.replace(
+    "varying float vFogDepth;", `
+    varying float vFogDepth;
+    varying vec3 vAerialWPos;
+    uniform vec3 uAerialSun;
+    uniform vec3 uAerialIn;
+    uniform vec3 uAerialSunTint;
+    uniform vec4 uAerialParams;
+  `);
+  SC.fog_fragment = `
+  #ifdef USE_FOG
+    if ( dot( uAerialSun, uAerialSun ) < 0.25 ) {
+      // no aerial uniforms on this material — three's own exponential fog
+      #ifdef FOG_EXP2
+        float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+      #else
+        float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+      #endif
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+    } else {
+      float H = uAerialParams.x;          // how fast the haze thins with height
+      float dens = uAerialParams.y;
+      float h0 = cameraPosition.y, h1 = vAerialWPos.y;
+      float dy = h1 - h0;
+      // the optical depth along the ray through an exponential atmosphere
+      float optical;
+      if ( abs( dy ) < 0.02 ) {
+        optical = dens * vFogDepth * exp( - h0 / H );
+      } else {
+        optical = dens * vFogDepth * ( H / dy ) * ( exp( - h0 / H ) - exp( - h1 / H ) );
+      }
+      float f = clamp( 1.0 - exp( - max( optical, 0.0 ) ), 0.0, 1.0 );
+      vec3 vdir = normalize( vAerialWPos - cameraPosition );
+      float toSun = max( dot( vdir, uAerialSun ), 0.0 );
+      vec3 inscat = mix( uAerialIn, uAerialSunTint,
+                         pow( toSun, uAerialParams.w ) * uAerialParams.z );
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, inscat, f );
+    }
+  #endif
+  `;
+}
+
 function toon(color, extra = {}) {
   const { gradientMap, ...rest } = extra;
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0.0, ...rest });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0.0, ...rest });
+  m.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
+  return m;
 }
 /* a tiled detail normal, so close-up ground is not a flat painted plane */
 const texLoader = new THREE.TextureLoader();
@@ -384,8 +519,14 @@ function detailNormal(repeat) {
 const sun = new THREE.DirectionalLight(0xfff0cf, 2.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(QQ.shadow, QQ.shadow);
-sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
-sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
+/* One cascade, fitted tight around the player. +/-60m at 2048 is 5.9cm per
+   texel; 40m brings that to 3.9cm, which is the difference between a blurred
+   smudge under the dog and an actual shadow. The cost is that nothing beyond
+   40m self-shadows — the distant valley relies on the baked sky-visibility
+   in the ground texture instead. */
+const SHADOW_HALF = 40;
+sun.shadow.camera.left = -SHADOW_HALF; sun.shadow.camera.right = SHADOW_HALF;
+sun.shadow.camera.top = SHADOW_HALF; sun.shadow.camera.bottom = -SHADOW_HALF;
 sun.shadow.camera.near = 30; sun.shadow.camera.far = QQ.shadowFar + 180;
 sun.shadow.bias = -0.0007;
 sun.shadow.normalBias = 0.06;
@@ -984,6 +1125,7 @@ const groundMat = toon(0xffffff, {
 });
 groundMat.onBeforeCompile = sh => {
   Object.assign(sh.uniforms, groundU);
+  Object.assign(sh.uniforms, aerialU);
   sh.vertexShader = sh.vertexShader
     .replace("#include <common>",
       "#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;")
@@ -1120,6 +1262,7 @@ const waterMat = new THREE.MeshStandardMaterial({
   normalMap: waterNormals, transparent: true, opacity: 0.80,
 });
 waterMat.normalScale.set(0.8, 0.8);
+waterMat.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
 /* the stream follows its own bed downhill, so it needs a ribbon, not a plane */
 const riverMesh = (() => {
   const verts = [], idx = [], uvs = [];
@@ -1161,6 +1304,42 @@ const SMELLS = [];
 const treeGroup = new THREE.Group();
 scene.add(treeGroup);
 
+/* Wind, shared by everything that moves in it. Declared here rather than
+   with the grass because the trees need it too, and they are built first. */
+const windU = { value: 0.3 };
+const timeU = { value: 0 };
+
+/* Lean with the wind, anchored at the base: amplitude rises with the square
+   of the height up the model, so trunks pivot and tips travel.
+   Each of these injects its own shader source, so each needs its own program
+   cache key — otherwise three hands them whichever program was compiled
+   first for the same material parameters, silently and with no error. */
+function windSway(mat, height, amount, key) {
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, aerialU);
+    sh.uniforms.uTime = timeU;
+    sh.uniforms.uWind = windU;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uWind;")
+      .replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float ph = instanceMatrix[3][0] * 0.13 + instanceMatrix[3][2] * 0.09;
+        #else
+          float ph = 0.0;
+        #endif
+        float hN = clamp(transformed.y / ${height.toFixed(2)}, 0.0, 1.0);
+        float amp = hN * hN * ${amount.toFixed(3)} * (0.3 + uWind * 1.5);
+        transformed.x += sin(uTime * 0.9 + ph) * amp;
+        transformed.z += cos(uTime * 0.73 + ph * 1.3) * amp * 0.7;
+      `);
+    mat.userData.sway = sh.vertexShader.includes("uWind")
+                     && sh.vertexShader.includes("transformed.x +=");
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
 /* conifers only: below the treeline, off the cliffs, out of the water */
 function buildTrees() {
   const spots = [];
@@ -1189,7 +1368,9 @@ function buildTrees() {
   };
   const trunk = new THREE.CylinderGeometry(0.24, 0.46, 4.4, 5);
   trunk.translate(0, 2.2, 0);
-  mk(trunk, toon(0x4a3a2c, { normalMap: detailNormal(2), roughness: 0.95 }), (o, sp) => {
+  const trunkMat = windSway(toon(0x4a3a2c, { normalMap: detailNormal(2), roughness: 0.95 }),
+                            4.4, 0.10, "sway-trunk");
+  mk(trunk, trunkMat, (o, sp) => {
     const sc = sp.scale = rr(0.85, 1.9);
     o.position.set(sp.x, heightAt(sp.x, sp.z) - 0.3, sp.z);
     o.rotation.set(0, rr(0, 6.3), 0);
@@ -1200,7 +1381,7 @@ function buildTrees() {
     (() => { const c = new THREE.ConeGeometry(2.4, 4.6, 7); c.translate(0, 5.8, 0); return c; })(),
     (() => { const c = new THREE.ConeGeometry(1.5, 4.0, 7); c.translate(0, 8.8, 0); return c; })(),
   ], false);
-  const pineMat = toon(0x2f5c39, { roughness: 0.85 });
+  const pineMat = windSway(toon(0x2f5c39, { roughness: 0.85 }), 11.0, 0.42, "sway-crown");
   mk(cone, pineMat, (o, sp) => {
     const sc = sp.scale;
     o.position.set(sp.x, heightAt(sp.x, sp.z) + 2.2 * sc, sp.z);
@@ -1216,32 +1397,59 @@ function buildTrees() {
 const { crownMat, pineMat } = buildTrees();
 
 /* grass — instanced cross-quads that lean on the wind */
-const windU = { value: 0.3 };
-const timeU = { value: 0 };
-function grassTexture() {
-  const S = 64, cv = document.createElement("canvas");
+/* A sheet of blades, tapered and graded dark-root-to-pale-tip. The old one
+   was 64px with eight constant-width strokes, which is why the meadow read
+   as ribbons rather than as grass. */
+function grassTexture(S = 256) {
+  const cv = document.createElement("canvas");
   cv.width = cv.height = S;
   const g = cv.getContext("2d");
   g.clearRect(0, 0, S, S);
-  for (let i = 0; i < 8; i++) {
-    const x = 6 + rnd() * (S - 12);
-    g.strokeStyle = `rgba(${86 + rnd() * 42 | 0},${168 + rnd() * 54 | 0},${62 + rnd() * 34 | 0},1)`;
-    g.lineWidth = 1.6 + rnd() * 2;
-    g.lineCap = "round";
-    g.beginPath();
-    g.moveTo(x, S);
-    g.quadraticCurveTo(x + (rnd() - .5) * 16, S * .5, x + (rnd() - .5) * 24, 5 + rnd() * 14);
-    g.stroke();
+  g.lineCap = "round";
+  // Dense and light rather than sparse and dark: a handful of thin dark
+  // strokes on transparency reads as speckle at any size, however it is lit.
+  const BLADES = 44;
+  for (let b = 0; b < BLADES; b++) {
+    const x0 = S * 0.02 + rnd() * S * 0.96;
+    const top = S * (0.04 + rnd() * 0.34);           // how tall this blade is
+    const bend = (rnd() - 0.5) * S * 0.42;
+    const w0 = S * (0.022 + rnd() * 0.020);
+    const hue = rnd();
+    // walk the curve, tapering the width and lightening toward the tip
+    const STEPS = 14;
+    let px_ = x0, py_ = S;
+    for (let s = 1; s <= STEPS; s++) {
+      const t = s / STEPS;
+      const mt = 1 - t;
+      const cx = x0 + bend * 0.5, cy = S * 0.45;
+      const x = mt * mt * x0 + 2 * mt * t * cx + t * t * (x0 + bend);
+      const y = mt * mt * S + 2 * mt * t * cy + t * t * top;
+      const r = 78 + hue * 30 + t * 74;
+      const gg = 122 + hue * 34 + t * 86;
+      const bb = 52 + hue * 24 + t * 52;
+      g.strokeStyle = `rgb(${r | 0},${gg | 0},${bb | 0})`;
+      g.lineWidth = Math.max(0.7, w0 * (1 - t * 0.92));
+      g.beginPath(); g.moveTo(px_, py_); g.lineTo(x, y); g.stroke();
+      px_ = x; py_ = y;
+    }
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return t;
 }
-const grassMat = new THREE.MeshToonMaterial({
-  map: grassTexture(), gradientMap: RAMP, transparent: true,
-  alphaTest: 0.36, side: THREE.DoubleSide, depthWrite: true,
+
+/* Standard rather than Lambert: Lambert in three does not take diffuse light
+   from scene.environment, so with image-based lighting the grass would sit
+   visibly darker and flatter than the ground it grows out of.
+   transparent:false with alphaTest, so the blades depth-sort for free
+   instead of being sorted every frame. */
+const grassMat = new THREE.MeshStandardMaterial({
+  map: grassTexture(), roughness: 0.94, metalness: 0.0,
+  alphaTest: 0.42, side: THREE.DoubleSide,
 });
 grassMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, aerialU);
   sh.uniforms.uTime = timeU;
   sh.uniforms.uWind = windU;
   sh.vertexShader = sh.vertexShader
@@ -1253,52 +1461,105 @@ grassMat.onBeforeCompile = sh => {
       #else
         float ph = 0.0;
       #endif
+      // a steady sway, plus a slow gust that travels across the meadow
+      float gust = 0.5 + 0.5 * sin(uTime * 0.37 + instanceMatrix[3][0] * 0.035
+                                                 + instanceMatrix[3][2] * 0.021);
+      float amp = uv.y * uv.y * (0.18 + uWind * (0.55 + gust * 0.85));
       float sway = sin(uTime * 1.7 + ph) + 0.4 * sin(uTime * 3.1 + ph * 1.7);
-      transformed.x += sway * uv.y * uv.y * (0.28 + uWind * 0.75);
-      transformed.z += cos(uTime * 1.3 + ph) * uv.y * uv.y * (0.14 + uWind * 0.35);
+      transformed.x += sway * amp;
+      transformed.z += cos(uTime * 1.3 + ph) * amp * 0.55;
     `);
+  /* Undo three's double-sided normal flip. normal_fragment_begin negates the
+     normal on back faces, and because every blade normal was lifted to point
+     up, the back of each card ended up pointing at the ground and rendered
+     black — which is what made the meadow look like dark scribbles.
+     Multiplying by faceDirection a second time restores it, so both sides of
+     a blade take their light from above, which is what foliage does. */
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <normal_fragment_begin>", `
+      #include <normal_fragment_begin>
+      normal *= ( gl_FrontFacing ? 1.0 : -1.0 );
+    `);
+  grassMat.userData.sway = sh.vertexShader.includes("uWind")
+                        && sh.fragmentShader.includes("gl_FrontFacing ? 1.0");
 };
-const GRASS_N = QQ.grass, GRASS_R = 56, GRASS_SP = 0.9;
-const grassMesh = (() => {
-  const blade = new THREE.PlaneGeometry(0.8, 0.8);
-  blade.translate(0, 0.4, 0);
-  const cross = mergeGeometries([blade, blade.clone().rotateY(Math.PI / 2)], false);
-  const im = new THREE.InstancedMesh(cross, grassMat, GRASS_N);
-  im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+grassMat.customProgramCacheKey = () => "grass-sway";
+
+/* Three rings instead of one 56m disc: dense and small underfoot, sparser
+   and larger further out, so the meadow reaches ~150m instead of stopping
+   dead. Each ring is its own instanced mesh because the blade quad has to
+   grow with distance to stay worth drawing. */
+const GRASS_RINGS = [
+  { r0: 0,  r1: 22,  sp: 0.50, blade: 0.38, n: Math.round(QQ.grass * 0.50), cast: true },
+  { r0: 20, r1: 60,  sp: 0.95, blade: 0.60, n: Math.round(QQ.grass * 0.85), cast: false },
+  { r0: 56, r1: 130, sp: 2.00, blade: 1.15, n: Math.round(QQ.grass * 0.80), cast: false },
+];
+const bladeGeo = size => {
+  const q = new THREE.PlaneGeometry(size, size);
+  q.translate(0, size * 0.5, 0);
+  const g = mergeGeometries([q, q.clone().rotateY(Math.PI / 2)], false);
+  /* Tilt the normals up. A vertical card's true normal is horizontal, so
+     with the sun overhead it receives almost nothing and the meadow reads as
+     dark scribbles on bright ground. Leaning them toward +Y makes each blade
+     take its light from roughly where the ground it grows out of takes its
+     own, which is both what foliage does and what looks right. */
+  const nrm = g.attributes.normal;
+  for (let i = 0; i < nrm.count; i++) {
+    const x = nrm.getX(i), y = nrm.getY(i), z = nrm.getZ(i);
+    const ux = x * 0.3, uy = y * 0.3 + 0.92, uz = z * 0.3;
+    const l = Math.hypot(ux, uy, uz) || 1;
+    nrm.setXYZ(i, ux / l, uy / l, uz / l);
+  }
+  nrm.needsUpdate = true;
+  return g;
+};
+for (const ring of GRASS_RINGS) {
+  const im = new THREE.InstancedMesh(bladeGeo(ring.blade), grassMat, ring.n);
+  im.receiveShadow = true;
+  im.castShadow = ring.cast && QQ.shadow >= 4096;
+  im.frustumCulled = false;
+  im.count = 0;
   scene.add(im);
-  return im;
-})();
+  ring.mesh = im;
+}
 let grassAnchor = null, grassCool = 0;
 const _go = new THREE.Object3D();
 function updateGrass(force) {
   const px = player.pos.x, pz = player.pos.z;
   if (!force && grassAnchor && Math.hypot(px - grassAnchor.x, pz - grassAnchor.z) < 6) return;
   grassAnchor = { x: px, z: pz };
-  let n = 0;
-  const i0 = Math.floor((px - GRASS_R) / GRASS_SP), i1 = Math.ceil((px + GRASS_R) / GRASS_SP);
-  const j0 = Math.floor((pz - GRASS_R) / GRASS_SP), j1 = Math.ceil((pz + GRASS_R) / GRASS_SP);
-  const R2 = GRASS_R * GRASS_R;
-  for (let i = i0; i <= i1 && n < GRASS_N; i++) {
-    for (let j = j0; j <= j1 && n < GRASS_N; j++) {
-      const ha = hash2(i, j), hb = hash2(i + 9871, j - 4423), hc = hash2(i - 271, j + 733);
-      const x = i * GRASS_SP + (ha - 0.5) * GRASS_SP;
-      const z = j * GRASS_SP + (hb - 0.5) * GRASS_SP;
-      if ((x - px) ** 2 + (z - pz) ** 2 > R2) continue;
-      const y = heightAt(x, z);
-      if (slopeAt(x, z) > 0.75) continue;           // bare rock stays bare
-      if (snowAt(x, z) > 0.4) continue;             // and so does snow
-      if (waterDepth(x, z) > -0.3) continue;
-      if (hc > 0.94) continue;
-      _go.position.set(x, y - 0.06, z);
-      _go.rotation.set(0, ha * 6.28, 0);
-      const sc = 0.58 + hb * 0.46;
-      _go.scale.set(sc, sc * (0.72 + hc * 0.66), sc);
-      _go.updateMatrix();
-      grassMesh.setMatrixAt(n++, _go.matrix);
+  for (const ring of GRASS_RINGS) {
+    const { sp, r0, r1, n: cap, mesh } = ring;
+    let n = 0;
+    const i0 = Math.floor((px - r1) / sp), i1 = Math.ceil((px + r1) / sp);
+    const j0 = Math.floor((pz - r1) / sp), j1 = Math.ceil((pz + r1) / sp);
+    const R1 = r1 * r1, R0 = r0 * r0, fadeFrom = (r1 * 0.78) ** 2;
+    for (let i = i0; i <= i1 && n < cap; i++) {
+      for (let j = j0; j <= j1 && n < cap; j++) {
+        const ha = hash2(i, j), hb = hash2(i + 9871, j - 4423), hc = hash2(i - 271, j + 733);
+        const x = i * sp + (ha - 0.5) * sp;
+        const z = j * sp + (hb - 0.5) * sp;
+        const d2 = (x - px) ** 2 + (z - pz) ** 2;
+        if (d2 > R1 || d2 < R0) continue;           // each ring owns its annulus
+        const y = heightAt(x, z);
+        if (slopeAt(x, z) > 0.75) continue;         // bare rock stays bare
+        if (snowAt(x, z) > 0.4) continue;           // and so does snow
+        if (waterDepth(x, z) > -0.3) continue;
+        if (hc > 0.94) continue;
+        // shrink toward the outer edge so the ring has no visible rim
+        const fade = d2 <= fadeFrom ? 1 : 1 - smooth(fadeFrom, R1, d2);
+        if (fade < 0.06) continue;
+        _go.position.set(x, y - 0.06, z);
+        _go.rotation.set(0, ha * 6.28, 0);
+        const sc = (0.58 + hb * 0.46) * fade;
+        _go.scale.set(sc, sc * (0.72 + hc * 0.66), sc);
+        _go.updateMatrix();
+        mesh.setMatrixAt(n++, _go.matrix);
+      }
     }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
   }
-  grassMesh.count = n;
-  grassMesh.instanceMatrix.needsUpdate = true;
 }
 
 /* boulders, scree, shrubs and alpine flowers */
@@ -1657,6 +1918,8 @@ function attachModel(group, kind, targetH, tint) {
     // never lighten it. Keeping the real texture is the more photographic
     // choice; the cost is that every dog wears the same coat.
     if (tint !== undefined && kind === "fox") o.material.color.lerp(new THREE.Color(tint), 0.35);
+    // the models arrive after the scene is built, so they need the haze too
+    o.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
   });
   for (const c of group.children) c.visible = false;   // stand-in keeps animating, unseen
   group.add(inst);
@@ -3203,8 +3466,13 @@ function updateSky(dt) {
   const dir = V3(Math.cos(ang) * 0.85, el * 0.95, Math.sin(ang) * 0.55).normalize();
   skyU.uSunDir.value.copy(dir);
   const lightDir = V3(dir.x, Math.max(el * 0.95, 0.18), dir.z).normalize();
-  sun.position.copy(player.pos).addScaledVector(lightDir, 130);
-  sun.target.position.copy(player.pos);
+  /* Snap the shadow camera to whole texels. Without this the map slides
+     continuously as you walk and every shadow edge crawls. */
+  const texel = (SHADOW_HALF * 2) / QQ.shadow;
+  const snap = v => Math.round(v / texel) * texel;
+  const sx = snap(player.pos.x), sy = snap(player.pos.y), sz = snap(player.pos.z);
+  sun.position.set(sx, sy, sz).addScaledVector(lightDir, 130);
+  sun.target.position.set(sx, sy, sz);      // snapped too, or the frustum still slides
   sun.color.copy(s.sun);
   sun.intensity = s.i * lightMul;
   sun.castShadow = s.i * lightMul > 0.35 && wx.fog < 2.2;
@@ -3224,6 +3492,20 @@ function updateSky(dt) {
   _fog.copy(s.fog).lerp(_cA.setHex(0xb0b8b4), (1 - wx.sat) * 0.6);
   scene.fog.color.copy(_fog);
   scene.fog.density = s.fd * wx.fog * 0.32;   // you can see a long way up here
+
+  /* The same haze, but with a shape: thinner the higher you are, and bright
+     where you are looking into the sun. uAerialSun points AT the sun, and the
+     glow is strongest at dawn and dusk when the light is coming across. */
+  aerialU.uAerialSun.value.copy(dir);
+  aerialU.uAerialIn.value.copy(_fog);
+  aerialU.uAerialSunTint.value.copy(s.sun).lerp(_cA.setHex(0xffffff), 0.35)
+    .multiplyScalar(lerp(0.9, 1.25, clamp(s.i / 2.4, 0, 1)));
+  const low = 1 - clamp(Math.abs(dir.y) * 2.2, 0, 1);      // sun near the horizon
+  aerialU.uAerialParams.value.set(
+    lerp(300, 170, clamp(wx.fog / 3, 0, 1)),               // scale height
+    scene.fog.density * 1.15,                              // density at sea level
+    lerp(0.25, 0.92, low) * clamp(s.i / 1.6, 0, 1),        // how much it glows
+    lerp(7.0, 3.0, low));                                  // how tight the glow is
   renderer.toneMappingExposure = s.ex * 0.62 * lerp(1, 0.9, clamp(wx.fog / 6, 0, 1));
 
   const dark = clamp(s.night + (1 - clamp(s.i / 1.6, 0, 1)) * 0.8, 0, 1);
@@ -3231,6 +3513,7 @@ function updateSky(dt) {
 
   groundMat.color.setScalar(SEASONS[world.season % 4].grass * lerp(1, 0.82, wx.wet));
   waterMat.color.copy(s.hor).lerp(_cA.setHex(0x2f6f86), 0.72);
+  gradePass.uniforms.uTime.value = now;
   windU.value = wx.wind;
   timeU.value = now;
 
