@@ -1945,9 +1945,9 @@ function dogBody(coat, accent, size) {
    bounding box rather than guessed.
 ============================================================ */
 const gltfLoader = new GLTFLoader();
-const MODELS = { fox: null, soldier: null };
-const pending = { fox: [], soldier: [] };
-const MODEL_YAW = { fox: Math.PI, soldier: Math.PI };
+const MODELS = { fox: null, walker: null };
+const pending = { fox: [], walker: [] };
+const MODEL_YAW = { fox: Math.PI, walker: Math.PI };
 
 function attachModel(group, kind, targetH, tint) {
   const src = MODELS[kind];
@@ -1968,7 +1968,15 @@ function attachModel(group, kind, targetH, tint) {
     o.castShadow = true; o.receiveShadow = true;
     o.frustumCulled = false;                       // skinned bounds go stale while animating
     o.material = o.material.clone();
-    if (kind === "soldier") o.material.color.multiplyScalar(0.86);   // knock the military palette back
+    if (kind === "walker") {
+      // the model has two materials: the joint caps read as skin, the body
+      // panels as clothing. Tinting them is what turns a grey mannequin into
+      // somebody out for a walk.
+      const joints = /joint/i.test(o.material.name || "");
+      o.material.color.setHex(joints ? WALKER_JOINT : (tint !== undefined ? tint : WALKER_CLOTH));
+      o.material.roughness = joints ? 0.9 : 0.88;
+      o.material.metalness = 0;
+    }
     // Tinting only multiplies, so it can darken the fox's fur texture but
     // never lighten it. Keeping the real texture is the more photographic
     // choice; the cost is that every dog wears the same coat.
@@ -1976,6 +1984,7 @@ function attachModel(group, kind, targetH, tint) {
     // the models arrive after the scene is built, so they need the haze too
     o.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, aerialU); };
   });
+  if (kind === "walker") dressWalker(inst, tint);
   for (const c of group.children) c.visible = false;   // stand-in keeps animating, unseen
   group.add(inst);
   const mixer = new THREE.AnimationMixer(inst);
@@ -2005,16 +2014,82 @@ function driveModel(group, speed, dt) {
   }
   u.mixer.update(dt);
 }
+
+/* Hang something on a bone. The rig is authored in centimetres under a root
+   scaled by about a hundredth, so anything parented to a bone has to be
+   divided by that bone's world scale or a hat comes out the size of a hill.
+   Sizes below are therefore in real metres. */
+function attachProp(root, boneName, mesh, offset) {
+  let bone = null;
+  root.traverse(o => { if (!bone && o.isBone && o.name === boneName) bone = o; });
+  if (!bone) return null;
+  root.updateMatrixWorld(true);
+  const s = bone.getWorldScale(new THREE.Vector3()).x || 1;
+  const inv = 1 / s;
+  mesh.scale.multiplyScalar(inv);
+  mesh.position.set(offset[0] * inv, offset[1] * inv, offset[2] * inv);
+  bone.add(mesh);
+  return mesh;
+}
+
+/* A cap and a shoulder bag. The model arrives as a bare mannequin, and these
+   two props are most of what makes it read as somebody out walking a dog
+   rather than a figure drawing. */
+function dressWalker(inst, cloth) {
+  const capMat = toon(0x8a5f3c, { roughness: 0.9 });
+  const bagMat = toon(0x4f4334, { roughness: 0.92 });
+  const strapMat = toon(0x3d3429, { roughness: 0.92 });
+
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+  cap.castShadow = true;
+  attachProp(inst, "mixamorigHead", cap, [0, 0.09, 0.012]);
+  const peak = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 12, 1, false, 0, Math.PI), capMat);
+  peak.castShadow = true;
+  const p = attachProp(inst, "mixamorigHead", peak, [0, 0.082, 0.055]);
+  if (p) p.rotation.y = Math.PI;
+
+  const bag = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.09), bagMat);
+  bag.castShadow = true;
+  const b = attachProp(inst, "mixamorigSpine", bag, [-0.17, -0.1, -0.02]);
+  if (b) b.rotation.z = 0.18;
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 6, 16, Math.PI * 1.1), strapMat);
+  strap.castShadow = true;
+  const st = attachProp(inst, "mixamorigSpine1", strap, [0, 0.06, 0.01]);
+  if (st) { st.rotation.x = Math.PI / 2; st.rotation.z = 0.5; }
+}
+/* The walker used to be a soldier in body armour, which is no kind of dog
+   walker. Replacing him turned out to be a lesson in what you cannot do with
+   borrowed animation.
+
+   The obvious candidate was a textured character who ships with only a dance
+   and a T-pose, so the plan was to lend her the soldier's walk. Both are
+   Mixamo rigs with matching bone names, so the clips bind — but a clip's
+   local rotations are relative to the rest pose they were authored on, and
+   these two differ. Bound naively the head ended up BELOW the hips with the
+   whole figure collapsed under the ground; retargetClip lifted it back above
+   ground but still inverted. Both were measured from bone world positions,
+   not guessed at from the picture.
+
+   So the character here is the one that carries its own walk, run and idle,
+   and no clip crosses a skeleton boundary. It also brings a nod and a head
+   shake, which the greeting system can use. It arrives untextured, so the
+   clothing below is ours. */
+/* The model's second material is a set of ball joints at the waist, elbows
+   and knees. Left as skin they read as gaps in the clothing, so they are
+   tinted a shade under the coat and the figure reads as one clothed body. */
+const WALKER_CLOTH = 0x6f6550;
+const WALKER_JOINT = 0x554c3c;
+
 function loadModels() {
   gltfLoader.load("assets/models/fox.glb", g => {
     MODELS.fox = g;
     for (const e of pending.fox) attachModel(e[0], "fox", e[1], e[2]);
     pending.fox.length = 0;
   });
-  gltfLoader.load("assets/models/soldier.glb", g => {
-    MODELS.soldier = g;
-    for (const e of pending.soldier) attachModel(e[0], "soldier", e[1], e[2]);
-    pending.soldier.length = 0;
+  gltfLoader.load("assets/models/walker.glb", g => {
+    MODELS.walker = g;
+    for (const e of pending.walker) attachModel(e[0], "walker", e[1], e[2]);
+    pending.walker.length = 0;
   });
 }
 
@@ -2026,7 +2101,7 @@ const player = {
   g: person(0x5c8f7a, 0x3d4652, SKIN[1], HAIR[1]), bob: 0,
 };
 scene.add(player.g);
-attachModel(player.g, "soldier", 1.78);
+attachModel(player.g, "walker", 1.74);
 const cam = { yaw: 0.5, pitch: -0.10, dist: 12, tYaw: 0.5, tPitch: -0.10, tDist: 12 };
 
 const keys = {};
@@ -2468,7 +2543,7 @@ for (let i = 0; i < 8; i++) {
   const k = Math.floor(rnd() * (tr.pts.length - 1));
   const p = { g, tr, seg: k, u: rnd(), dir: rnd() < .5 ? 1 : -1, sp: rr(0.9, 1.6), phase: rr(0, 6.3), out: rnd(), x: 0, z: 0, yaw: 0, met: 0 };
   scene.add(g);
-  attachModel(g, "soldier", 1.75);
+  attachModel(g, "walker", 1.72);
   // some of them have a dog of their own — someone for yours to meet
   if (i % 5 < 2) {
     const coat = pick([0xb8a68f, 0x6b5a48, 0x3a3530, 0xd8c9ae, 0x8a6a4a, 0xe0d4bc]);
